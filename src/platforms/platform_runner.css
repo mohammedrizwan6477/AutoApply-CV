@@ -1,0 +1,282 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+ * AutoApply CV — Multi-Platform Copilot Docked Panel Styles
+ * Reusable for Foundit, Wellfound, Hirist, Instahyre, Glassdoor, Cutshort, etc.
+ * ───────────────────────────────────────────────────────────────────────────── */
+
+:root {
+  --mp-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --mp-primary: #6366f1;
+  --mp-primary-grad: linear-gradient(135deg, #6366f1, #4f46e5);
+  --mp-success: #10b981;
+  --mp-text: #0f172a;
+  --mp-muted: #64748b;
+  --mp-border: #e2e8f0;
+  --mp-bg: #ffffff;
+}
+
+/* Edge Dock Toggle Pill */
+#mp-dock-toggle {
+  position: fixed;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2147483645;
+  padding: 10px 14px;
+  border: 0;
+  border-top-left-radius: 14px;
+  border-bottom-left-radius: 14px;
+  background: var(--mp-primary-grad);
+  color: #fff;
+  cursor: pointer;
+  box-shadow: -4px 4px 18px rgba(99, 102, 241, 0.45);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--mp-font);
+  font-size: 12px;
+  font-weight: 700;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+#mp-dock-toggle:hover {
+  transform: translateY(-50%) translateX(-2px);
+  box-shadow: -6px 6px 22px rgba(99, 102, 241, 0.55);
+}
+
+/* Main Floating Panel */
+#mp-dock-panel {
+  position: fixed;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 390px;
+  max-width: 95vw;
+  height: 100vh;
+  z-index: 2147483646;
+  background: var(--mp-bg);
+  border-left: 1px solid var(--mp-border);
+  box-shadow: -8px 0 30px rgba(15, 23, 42, 0.12);
+  display: flex;
+  flex-direction: column;
+  font-family: var(--mp-font);
+  font-size: 13px;
+  color: var(--mp-text);
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+#mp-dock-panel.mp-collapsed {
+  transform: translateX(100%);
+  pointer-events: none;
+}
+
+/* Head */
+.mp-head {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--mp-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #f8fafc;
+}
+
+.mp-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.mp-logo-badge {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--mp-primary-grad);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 14px;
+}
+
+.mp-title {
+  font-weight: 800;
+  font-size: 14px;
+  color: #1e1b4b;
+}
+
+.mp-sub {
+  font-size: 11px;
+  color: var(--mp-muted);
+  text-transform: capitalize;
+}
+
+.mp-status-badge {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #e2e8f0;
+  color: #475569;
+}
+
+.mp-status-badge.mp-running {
+  background: #dcfce7;
+  color: #15803d;
+  animation: mpPulse 1.8s infinite;
+}
+
+@keyframes mpPulse {
+  0% { opacity: 1; }
+  50% { opacity: 0.6; }
+  100% { opacity: 1; }
+}
+
+/* Controls & Quick Actions */
+.mp-controls {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--mp-border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mp-btn-row {
+  display: flex;
+  gap: 8px;
+}
+
+.mp-btn {
+  flex: 1;
+  padding: 9px 12px;
+  border: none;
+  border-radius: 8px;
+  font-weight: 700;
+  font-size: 12.5px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: transform 0.1s, box-shadow 0.1s;
+}
+
+.mp-btn:active {
+  transform: scale(0.98);
+}
+
+.mp-btn-start {
+  background: var(--mp-primary-grad);
+  color: #fff;
+  box-shadow: 0 2px 10px rgba(99, 102, 241, 0.35);
+}
+
+.mp-btn-pause {
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+
+.mp-btn-stop {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.mp-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: #f8fafc;
+  border: 1px solid var(--mp-border);
+  border-radius: 8px;
+}
+
+.mp-switch-text {
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+}
+
+/* Stats */
+.mp-stats-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.mp-stat-card {
+  padding: 10px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid var(--mp-border);
+  text-align: center;
+}
+
+.mp-stat-num {
+  font-size: 18px;
+  font-weight: 800;
+  color: #1e1b4b;
+}
+
+.mp-stat-lbl {
+  font-size: 11px;
+  color: var(--mp-muted);
+  font-weight: 600;
+  text-transform: uppercase;
+  margin-top: 2px;
+}
+
+/* Activity Log */
+.mp-log-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #fafafa;
+}
+
+.mp-log-head {
+  padding: 8px 16px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--mp-muted);
+  border-bottom: 1px solid #f1f5f9;
+  background: #fff;
+}
+
+.mp-log-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mp-log-item {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  font-size: 12px;
+  line-height: 1.4;
+  animation: mpFadeIn 0.2s ease;
+}
+
+@keyframes mpFadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.mp-log-item.mp-ok {
+  border-left: 3px solid #10b981;
+}
+
+.mp-log-item.mp-info {
+  border-left: 3px solid #6366f1;
+}
+
+.mp-log-item.mp-warn {
+  border-left: 3px solid #f59e0b;
+}

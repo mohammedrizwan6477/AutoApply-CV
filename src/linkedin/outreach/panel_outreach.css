@@ -1,0 +1,94 @@
+.lead-phone { font-size: 13px; color: #25D366; margin-bottom: 6px; }
+
+/* === Interactive WhatsApp In-Feed Review Card === */
+.li-wa-post-review-card {
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.97), rgba(30, 41, 59, 0.97));
+  border: 1.5px solid rgba(37, 211, 102, 0.5);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 10px 14px 14px 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4), 0 0 16px rgba(37, 211, 102, 0.15);
+  color: #f8fafc;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  z-index: 50;
+  animation: liWaPopIn 0.25s ease-out;
+}
+
+.li-wa-post-badge {
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(6, 78, 59, 0.85));
+  border: 1px solid rgba(37, 211, 102, 0.4);
+  border-radius: 8px;
+  padding: 8px 14px;
+  margin: 6px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  z-index: 100;
+}
+
+.badge-content { 
+  display: flex; 
+  align-items: center; 
+  justify-content: space-between; 
+  width: 100%; 
+  gap: 10px; 
+}
+
+.badge-tag { 
+  font-size: 12px; 
+  font-weight: 700; 
+  color: #38bdf8; 
+}
+
+.badge-wa-btn { 
+  background: #25D366; 
+  color: #052e16; 
+  border: none; 
+  border-radius: 6px; 
+  padding: 6px 13px; 
+  font-size: 11px; 
+  font-weight: 700; 
+  cursor: pointer; 
+  display: flex; 
+  align-items: center; 
+  gap: 5px; 
+  transition: all 0.2s; 
+}
+
+.badge-wa-btn:hover { 
+  background: #22c55e; 
+  transform: scale(1.02); 
+}
+
+/* === JSO HR Scraper Post In-Feed Highlight === */
+.jso-scraped-badge {
+  background: rgba(99, 102, 241, 0.2);
+  border: 1px solid rgba(99, 102, 241, 0.4);
+  color: #a5b4fc;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+/* === In-Feed Email Post Badge === */
+.li-email-post-badge {
+  margin: 8px 12px 10px 12px;
+  padding: 8px 12px;
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.12), rgba(15, 23, 42, 0.6));
+  border: 1px solid rgba(99, 102, 241, 0.35);
+  border-radius: 10px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  box-sizing: border-box;
+}
+
+@keyframes liWaPopIn {
+  from { opacity: 0; transform: scale(0.92) translateY(20px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}

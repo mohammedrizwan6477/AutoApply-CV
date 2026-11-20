@@ -1,0 +1,117 @@
+/* AutoApply CV - External Company Portal & ATS Assistant Styles */
+#cp-portal-assistant-bar {
+  position: fixed;
+  top: 14px;
+  right: 16px;
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #ffffff;
+  color: #0f172a;
+  border: 1.5px solid #6366f1;
+  border-radius: 12px;
+  padding: 10px 16px;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.15), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 13px;
+  animation: cpSlideIn 0.3s ease-out;
+}
+
+@keyframes cpSlideIn {
+  from {
+    transform: translateY(-20px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+#cp-portal-assistant-bar .cp-bar-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#cp-portal-assistant-bar .cp-bar-logo {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: #4f46e5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-weight: 800;
+  font-size: 12px;
+}
+
+#cp-portal-assistant-bar .cp-bar-title {
+  font-weight: 700;
+  color: #1e1b4b;
+}
+
+#cp-portal-assistant-bar .cp-bar-status {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #ecfdf5;
+  color: #065f46;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid #a7f3d0;
+}
+
+#cp-portal-assistant-bar .cp-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#cp-portal-assistant-bar .cp-btn-submit {
+  background: linear-gradient(135deg, #4f46e5, #6366f1);
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.1s, box-shadow 0.1s;
+}
+
+#cp-portal-assistant-bar .cp-btn-submit:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(99, 102, 241, 0.35);
+}
+
+#cp-portal-assistant-bar .cp-btn-refill {
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#cp-portal-assistant-bar .cp-btn-refill:hover {
+  background: #e2e8f0;
+}
+
+#cp-portal-assistant-bar .cp-btn-close {
+  background: transparent;
+  color: #94a3b8;
+  border: none;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 4px;
+}
+
+#cp-portal-assistant-bar .cp-btn-close:hover {
+  color: #475569;
+}

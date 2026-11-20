@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>REA AutoApply CV</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <!-- Header -->
+      <header class="head">
+        <div class="brand">
+          <img class="brand-logo" src="/icons/icon128.png" alt="" />
+          <div class="brand-text">
+            <h1>REA AutoApply CV</h1>
+            <span id="footVersion" class="brand-version"></span>
+          </div>
+        </div>
+        <div class="head-right">
+          <span id="statusBadge" class="status-badge idle">Ready</span>
+          <button id="openOptionsPageBtn" class="icon-btn" title="Answer bank &amp; settings" aria-label="Answer bank and settings">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Account & Status -->
+      <section id="accountCard" class="account-card connected">
+        <div class="account-row">
+          <div class="account-info">
+            <p id="accountText" class="account-name">REA AutoApply CV</p>
+            <p id="popupQuotaDetail" class="account-detail">Unlimited Free Access</p>
+          </div>
+          <div id="hiresChip" class="hires-chip" title="Unlimited Applications. No subscription required.">
+            <strong id="popupHiresCount">∞</strong>
+            <span>Unlimited</span>
+          </div>
+        </div>
+        <div class="account-actions">
+          <button id="accountAction" class="btn-account"><span id="accountActionText">Settings & Profile</span></button>
+        </div>
+      </section>
+
+      <!-- Tabs -->
+      <nav class="tabs" role="tablist">
+        <button class="nav-tab active" data-tab="tab-linkedin">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
+          <span>Jobs</span>
+        </button>
+        <button class="nav-tab" data-tab="tab-whatsapp">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+          <span>WhatsApp</span>
+        </button>
+        <button class="nav-tab" data-tab="tab-commenter">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span>Comments</span>
+        </button>
+        <button class="nav-tab" data-tab="tab-emailoutreach">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+          <span>Email</span>
+        </button>
+      </nav>
+
+      <section id="popupContent">
+        <!-- Job sites: LinkedIn, Naukri, Indeed, Upwork -->
+        <div id="tab-linkedin" class="tab-pane active">
+          <div class="sites" role="tablist" aria-label="Job site">
+            <button class="site-chip active" data-site="linkedin"><img src="../assets/images/brand/linkedin.png" alt="" />LinkedIn</button>
+            <button class="site-chip" data-site="naukri"><img src="../assets/images/brand/naukri.png" alt="" />Naukri</button>
+            <button class="site-chip" data-site="indeed"><img src="../assets/images/brand/indeed.png" alt="" />Indeed</button>
+            <button class="site-chip" data-site="upwork"><img src="../assets/images/brand/upwork.png" alt="" />Upwork</button>
+            <button class="site-chip" data-site="foundit"><span class="site-badge" style="background:#6f42c1;">F</span>Foundit</button>
+            <button class="site-chip" data-site="wellfound"><span class="site-badge" style="background:#111827;">W</span>Wellfound</button>
+            <button class="site-chip" data-site="hirist"><span class="site-badge" style="background:#ea580c;">H</span>Hirist</button>
+            <button class="site-chip" data-site="instahyre"><span class="site-badge" style="background:#059669;">I</span>Instahyre</button>
+            <button class="site-chip" data-site="glassdoor"><span class="site-badge" style="background:#0caa41;">G</span>Glassdoor</button>
+            <button class="site-chip" data-site="cutshort"><span class="site-badge" style="background:#4338ca;">C</span>Cutshort</button>
+            <button class="site-chip" data-site="internshala"><span class="site-badge" style="background:#008bdc;">IS</span>Internshala</button>
+            <button class="site-chip" data-site="dice"><span class="site-badge" style="background:#e11d48;">D</span>Dice</button>
+            <button class="site-chip" data-site="ziprecruiter"><span class="site-badge" style="background:#15803d;">Z</span>ZipRecruiter</button>
+          </div>
+
+          <div class="site-pane active" data-site-pane="linkedin">
+            <div class="pane-intro">
+              <p id="nowTitle" class="pane-title">Ready on LinkedIn</p>
+              <p id="nowDetail" class="pane-detail">Open LinkedIn Jobs to start auto-applying.</p>
+            </div>
+
+            <div class="stats">
+              <div class="stat"><span class="stat-val green" id="applied">0</span><span class="stat-lbl">Applied</span></div>
+              <div class="stat"><span class="stat-val" id="skipped">0</span><span class="stat-lbl">Skipped</span></div>
+              <div class="stat"><span class="stat-val amber" id="failed">0</span><span class="stat-lbl">Cooldown</span></div>
+            </div>
+
+            <!-- Quick Selection Dropdowns: Date, Experience, Employment Type, Workplace Type -->
+            <div class="quick-filters-card">
+              <div class="quick-filters-header">
+                <strong>🎯 Job Filters & Criteria</strong>
+                <span id="popupFilterStatus" class="filter-saved-tag">Saved ✓</span>
+              </div>
+              <div class="filter-grid">
+                <div class="filter-item">
+                  <label for="popupDatePosted">Date Posted</label>
+                  <select id="popupDatePosted" class="filter-select">
+                    <option value="Past 24 hours">Past 24 hours</option>
+                    <option value="Past week">Past week</option>
+                    <option value="Past month">Past month</option>
+                    <option value="Any time">Any time</option>
+                  </select>
+                </div>
+                <div class="filter-item">
+                  <label for="popupExperience">Experience (Years)</label>
+                  <select id="popupExperience" class="filter-select">
+                    <option value="0">Fresher / 0 yrs</option>
+                    <option value="1">1 year</option>
+                    <option value="2">2 years</option>
+                    <option value="3">3 years</option>
+                    <option value="4">4 years</option>
+                    <option value="5">5 years</option>
+                    <option value="6">6 years</option>
+                    <option value="7">7 years</option>
+                    <option value="8">8+ years</option>
+                    <option value="10">10+ years</option>
+                  </select>
+                </div>
+                <div class="filter-item">
+                  <label for="popupJobType">Employment Type</label>
+                  <select id="popupJobType" class="filter-select">
+                    <option value="all">All Types</option>
+                    <option value="Full-time">Full-time</option>
+                    <option value="Part-time">Part-time</option>
+                    <option value="Contract">Contract</option>
+                    <option value="Temporary">Temporary</option>
+                    <option value="Internship">Internship</option>
+                  </select>
+                </div>
+                <div class="filter-item">
+                  <label for="popupWorkMode">Workplace Type</label>
+                  <select id="popupWorkMode" class="filter-select">
+                    <option value="all">All Modes</option>
+                    <option value="Remote">Remote</option>
+                    <option value="Hybrid">Hybrid</option>
+                    <option value="On-site">On-site</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div class="actions">
+              <button id="start" class="btn btn-primary">Start</button>
+              <button id="pause" class="btn btn-ghost">Pause</button>
+              <button id="stop" class="btn btn-danger">Stop</button>
+            </div>
+
+            <div class="links">
+              <a href="https://www.linkedin.com/jobs/#autoapply-open=1" target="_blank" class="link">Open LinkedIn Jobs &rarr;</a>
+              <button id="popupClearLogs" class="link muted">Reset counters</button>
+            </div>
+          </div>
+
+          <div class="site-pane" data-site-pane="naukri">
+            <div class="pane-intro">
+              <p class="pane-title">Naukri auto apply</p>
+              <p class="pane-detail">Applies to Naukri jobs for you and answers the recruiter chatbot questions from your answer bank.</p>
+            </div>
+            <ol class="steps">
+              <li>Open Naukri and sign in to your account.</li>
+              <li>Search for jobs. The AutoApply CV panel appears on the page.</li>
+              <li>Press <strong>Start</strong> in that panel.</li>
+            </ol>
+            <a class="btn btn-primary btn-block" href="https://www.naukri.com/mnjuser/recommendedjobs#autoapply-open=1" target="_blank">Open Naukri jobs</a>
+          </div>
+
+          <div class="site-pane" data-site-pane="indeed">
+            <div class="pane-intro">
+              <p class="pane-title">Indeed auto apply</p>
+              <p class="pane-detail">Fills Indeed Easy Apply forms in the same tab using your profile and answer bank.</p>
+            </div>
+            <ol class="steps">
+              <li>Open Indeed and sign in to your account.</li>
+              <li>Search for jobs. The AutoApply CV panel appears on the page.</li>
+              <li>Press <strong>Start</strong> in that panel.</li>
+            </ol>
+            <a class="btn btn-primary btn-block" href="https://in.indeed.com/jobs#autoapply-open=1" target="_blank">Open Indeed jobs</a>
+          </div>
+
+          <div class="site-pane" data-site-pane="upwork">
+            <div class="pane-intro">
+              <p class="pane-title">Upwork proposals</p>
+              <p class="pane-detail">Finds matching Upwork jobs and writes a cover letter for each one. You review and submit it yourself.</p>
+            </div>
+            <ol class="steps">
+              <li>Open Upwork and sign in to your freelancer account.</li>
+              <li>Go to Find Work. The AutoApply CV panel appears on the page.</li>
+              <li>Pick a job and let the panel draft your proposal.</li>
+            </ol>
+            <a class="btn btn-primary btn-block" href="https://www.upwork.com/nx/find-work/best-matches#autoapply-open=1" target="_blank">Open Upwork jobs</a>
+          </div>
+
+          <div class="site-pane" data-site-pane="foundit">
+            <div class="pane-intro">
+              <p class="pane-title">Foundit (Monster) auto apply</p>
+              <p class="pane-detail">Applies to Foundit jobs, fills candidate profile details, and handles quick apply modals.</p>
+            </div>
+            <ol class="steps">
+              <li>Open Foundit and sign in to your account.</li>
+              <li>Search for jobs. The AutoApply CV panel appears on the page.</li>
+              <li>Press <strong>Start</strong> in that panel.</li>
+            </ol>
+            <a class="btn btn-primary btn-block" href="https://www.foundit.in/srp/results?query=full+stack+developer#autoapply-open=1" target="_blank">Open Foundit jobs</a>
+          </div>
+
+          <div class="site-pane" data-site-pane="wellfound">
+            <div class="pane-intro">
+              <p class="pane-title">Wellfound (AngelList) auto apply</p>
+              <p class="pane-detail">Applies to startup tech jobs and crafts candidate notes from your profile.</p>
+            </div>
+            <ol class="steps">
+              <li>Open Wellfound and sign in to your account.</li>
+              <li>Browse startup jobs. The AutoApply CV panel appears on the page.</li>
+              <li>Press <strong>Start</strong> in that panel.</li>
+            </ol>
+            <a class="btn btn-primary btn-block" href="https://wellfound.com/jobs#autoapply-open=1" target="_blank">Open Wellfound jobs</a>
+          </div>
+
+          <div class="site-pane" data-site-pane="hirist">
+            <div class="pane-intro">
+              <p class="pane-title">Hirist &amp; IIMJobs auto apply</p>
+              <p class="pane-detail">Applies to tech &amp; engineering jobs on Hirist and IIMJobs with 1-click forms auto-filled.</p>
+            </div>
+            <ol class="steps">
+              <li>Open Hirist and sign in to your account.</li>
+              <li>Search for jobs. The AutoApply CV panel appears on the page.</li>
+              <li>Press <strong>Start</strong> in that panel.</li>
+            </ol>
+            <a class="btn btn-primary btn-block" href="https://www.hirist.tech/search?keyword=Full+Stack+Developer#autoapply-open=1" target="_blank">Open Hirist jobs</a>
+          </div>
+
+          <div class="site-pane" data-site-pane="instahyre">
+            <div class="pane-intro">
+              <p class="pane-title">Instahyre auto apply</p>
+              <p class="pane-detail">Scans employer opportunities and auto-applies with your customized pitch.</p>
+            </div>
+            <ol class="steps">
+              <li>Open Instahyre and sign in to your candidate account.</li>
+              <li>Open your candidate opportunities feed. The AutoApply CV panel appears.</li>
+              <li>Press <strong>Start</strong> in that panel.</li>
+            </ol>
+            <a class="btn btn-primary btn-block" href="https://www.instahyre.com/candidate/opportunities/#autoapply-open=1" target="_blank">Open Instahyre jobs</a>
+          </div>
+
+          <div class="site-pane" data-site-pane="glassdoor">
+            <div class="pane-intro">
+              <p class="pane-title">Glassdoor auto apply</p>
+              <p class="pane-detail">Applies to Glassdoor Easy Apply jobs and answers employer screening questions.</p>
+            </div>
+            <ol class="steps">
+              <li>Open Glassdoor and sign in to your account.</li>
+              <li>Search for jobs. The AutoApply CV panel appears on the page.</li>
+              <li>Press <strong>Start</strong> in that panel.</li>
+            </ol>
+            <a class="btn btn-primary btn-block" href="https://www.glassdoor.co.in/Job/index.htm#autoapply-open=1" target="_blank">Open Glassdoor jobs</a>
+          </div>
+
+          <div class="site-pane" data-site-pane="cutshort">
+            <div class="pane-intro">
+              <p class="pane-title">Cutshort auto apply</p>
+              <p class="pane-detail">Applies to tech roles matching your stack and auto-answers recruiter pre-screens.</p>
+            </div>
+            <ol class="steps">
+              <li>Open Cutshort and sign in to your profile.</li>
+              <li>Search for developer roles. The AutoApply CV panel appears.</li>
+              <li>Press <strong>Start</strong> in that panel.</li>
+            </ol>
+            <a class="btn btn-primary btn-block" href="https://cutshort.io/jobs#autoapply-open=1" target="_blank">Open Cutshort jobs</a>
+          </div>
+
+          <div class="site-pane" data-site-pane="internshala">
+            <div class="pane-intro">
+              <p class="pane-title">Internshala auto apply</p>
+              <p class="pane-detail">Applies to fresher &amp; engineering jobs with tailored cover letters and answers.</p>
+            </div>
+            <ol class="steps">
+              <li>Open Internshala and sign in to your account.</li>
+              <li>Search for jobs. The AutoApply CV panel appears on the page.</li>
+              <li>Press <strong>Start</strong> in that panel.</li>
+            </ol>
+            <a class="btn btn-primary btn-block" href="https://internshala.com/jobs#autoapply-open=1" target="_blank">Open Internshala jobs</a>
+          </div>
+
+          <div class="site-pane" data-site-pane="dice">
+            <div class="pane-intro">
+              <p class="pane-title">Dice auto apply</p>
+              <p class="pane-detail">Fast-tracks applications on Dice tech jobs using your candidate profile.</p>
+            </div>
+            <ol class="steps">
+              <li>Open Dice and sign in to your tech profile.</li>
+              <li>Search for jobs. The AutoApply CV panel appears on the page.</li>
+              <li>Press <strong>Start</strong> in that panel.</li>
+            </ol>
+            <a class="btn btn-primary btn-block" href="https://www.dice.com/jobs#autoapply-open=1" target="_blank">Open Dice jobs</a>
+          </div>
+
+          <div class="site-pane" data-site-pane="ziprecruiter">
+            <div class="pane-intro">
+              <p class="pane-title">ZipRecruiter auto apply</p>
+              <p class="pane-detail">Fills 1-Click Apply forms with your resume facts, CTC, and contact information.</p>
+            </div>
+            <ol class="steps">
+              <li>Open ZipRecruiter and sign in to your account.</li>
+              <li>Search for jobs. The AutoApply CV panel appears on the page.</li>
+              <li>Press <strong>Start</strong> in that panel.</li>
+            </ol>
+            <a class="btn btn-primary btn-block" href="https://www.ziprecruiter.com/jobs-search#autoapply-open=1" target="_blank">Open ZipRecruiter jobs</a>
+          </div>
+        </div>
+
+        <!-- WhatsApp outreach -->
+        <div id="tab-whatsapp" class="tab-pane">
+          <p class="pane-detail">Message recruiters who share a phone number in their hiring posts.</p>
+          <div class="stats two">
+            <div class="stat"><span class="stat-val" id="waTotalLeads">0</span><span class="stat-lbl">Leads found</span></div>
+            <div class="stat"><span class="stat-val green" id="waContactedCount">0</span><span class="stat-lbl">Sent</span></div>
+          </div>
+          <section class="msg-card">
+            <div class="msg-head"><strong>Your message</strong><span id="waMessageState" class="msg-state">Checking...</span></div>
+            <p id="waMessagePreview" class="msg-preview"></p>
+            <a id="waEditLink" class="link" href="#" target="_blank">Edit in dashboard</a>
+          </section>
+          <div class="actions">
+            <button id="waAutoSendAllBtn" class="btn btn-primary">Start sending</button>
+          </div>
+          <div class="links">
+            <a id="waOpenPosts" href="https://www.linkedin.com/search/results/content/?keywords=hiring%20whatsapp&sortBy=%5B%22date_posted%22%5D#autoapply-module=whatsapp" target="_blank" class="link">Open hiring posts &rarr;</a>
+          </div>
+        </div>
+
+        <!-- LinkedIn comments -->
+        <div id="tab-commenter" class="tab-pane">
+          <p class="pane-detail">Comment on recruiter hiring posts with your own message.</p>
+          <div class="stats two">
+            <div class="stat"><span class="stat-val green" id="acSessionCount">0</span><span class="stat-lbl">This run</span></div>
+            <div class="stat"><span class="stat-val" id="acTotalCount">0</span><span class="stat-lbl">All time</span></div>
+          </div>
+          <section class="msg-card">
+            <div class="msg-head"><strong>Your comment</strong><span id="acMessageState" class="msg-state">Checking...</span></div>
+            <p id="acMessagePreview" class="msg-preview"></p>
+            <a id="acEditLink" class="link" href="#" target="_blank">Edit in dashboard</a>
+          </section>
+          <div class="actions">
+            <button id="acStartBtn" class="btn btn-primary">Start commenting</button>
+            <button id="acStopBtn" class="btn btn-danger narrow">Stop</button>
+          </div>
+        </div>
+
+        <!-- Email outreach -->
+        <div id="tab-emailoutreach" class="tab-pane">
+          <p class="pane-detail">Email recruiters who share an address in their hiring posts.</p>
+          <div class="stats two">
+            <div class="stat"><span class="stat-val" id="emailTotalLeads">0</span><span class="stat-lbl">Leads found</span></div>
+            <div class="stat"><span class="stat-val green" id="emailContactedCount">0</span><span class="stat-lbl">Sent</span></div>
+          </div>
+          <section class="msg-card">
+            <div class="msg-head"><strong>Your email</strong><span id="emailMessageState" class="msg-state">Checking...</span></div>
+            <p id="emailMessagePreview" class="msg-preview"></p>
+            <a id="emailEditLink" class="link" href="#" target="_blank">Edit in dashboard</a>
+          </section>
+          <div class="actions">
+            <button id="emailAutoSendAllBtn" class="btn btn-primary">Start sending</button>
+          </div>
+          <div class="links">
+            <a id="emailOpenPosts" href="https://www.linkedin.com/search/results/content/?keywords=hiring%20email&sortBy=%5B%22date_posted%22%5D#autoapply-module=email" target="_blank" class="link">Open hiring posts &rarr;</a>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

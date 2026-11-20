@@ -1,0 +1,384 @@
+{
+  "manifest_version": 3,
+  "name": "REA - AutoApply CV: Auto Apply LinkedIn, Naukri, Indeed, Upwork",
+  "version": "3.11.0",
+  "short_name": "REA AutoApply CV",
+  "description": "Free auto apply for LinkedIn Easy Apply, Naukri and Indeed, AI Upwork proposals, with WhatsApp and email outreach to recruiters.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": [
+    "storage",
+    "tabs",
+    "sidePanel",
+    "alarms",
+    "declarativeNetRequestWithHostAccess",
+    "notifications"
+  ],
+  "host_permissions": [
+    "https://www.linkedin.com/*",
+    "https://*.linkedin.com/*",
+    "https://www.naukri.com/*",
+    "https://*.indeed.com/*",
+    "https://www.upwork.com/*",
+    "https://web.whatsapp.com/*",
+    "https://api.whatsapp.com/*",
+    "https://wa.me/*",
+    "https://mail.google.com/*",
+    "https://autoapplycv.in/*",
+    "https://www.autoapplycv.in/*",
+    "https://autoapplycv.vercel.app/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.openai.com/*",
+    "https://api.deepseek.com/*",
+    "https://api.groq.com/*",
+    "https://openrouter.ai/*",
+    "http://localhost:*/*",
+    "http://127.0.0.1:*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "src/background/background.js"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "icons/*.png",
+        "images/*.png",
+        "images/*.jpg",
+        "src/data/*",
+        ".env",
+        ".env.example"
+      ],
+      "matches": [
+        "https://www.linkedin.com/*",
+        "https://*.linkedin.com/*",
+        "https://www.naukri.com/*",
+        "https://*.indeed.com/*",
+        "https://web.whatsapp.com/*",
+        "https://mail.google.com/*",
+        "https://www.upwork.com/*"
+      ],
+      "use_dynamic_url": true
+    }
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*/*",
+        "http://*/*"
+      ],
+      "exclude_matches": [
+        "https://linkedin.com/*",
+        "https://*.linkedin.com/*",
+        "https://naukri.com/*",
+        "https://*.naukri.com/*",
+        "https://indeed.com/*",
+        "https://*.indeed.com/*",
+        "https://web.whatsapp.com/*",
+        "https://mail.google.com/*",
+        "https://upwork.com/*",
+        "https://*.upwork.com/*",
+        "https://foundit.in/*",
+        "https://*.foundit.in/*",
+        "https://foundit.com/*",
+        "https://*.foundit.com/*",
+        "https://foundit.my/*",
+        "https://*.foundit.my/*",
+        "https://foundit.sg/*",
+        "https://*.foundit.sg/*",
+        "https://wellfound.com/*",
+        "https://*.wellfound.com/*",
+        "https://hirist.tech/*",
+        "https://*.hirist.tech/*",
+        "https://hirist.com/*",
+        "https://*.hirist.com/*",
+        "https://iimjobs.com/*",
+        "https://*.iimjobs.com/*",
+        "https://instahyre.com/*",
+        "https://*.instahyre.com/*",
+        "https://glassdoor.com/*",
+        "https://*.glassdoor.com/*",
+        "https://glassdoor.co.in/*",
+        "https://*.glassdoor.co.in/*",
+        "https://cutshort.io/*",
+        "https://*.cutshort.io/*",
+        "https://internshala.com/*",
+        "https://*.internshala.com/*",
+        "https://dice.com/*",
+        "https://*.dice.com/*",
+        "https://ziprecruiter.com/*",
+        "https://*.ziprecruiter.com/*",
+        "https://ziprecruiter.in/*",
+        "https://*.ziprecruiter.in/*"
+      ],
+      "js": [
+        "src/ats/content_portal_autofill.js"
+      ],
+      "css": [
+        "src/ats/portal_autofill.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://foundit.in/*",
+        "https://*.foundit.in/*",
+        "https://foundit.com/*",
+        "https://*.foundit.com/*",
+        "https://foundit.my/*",
+        "https://*.foundit.my/*",
+        "https://foundit.sg/*",
+        "https://*.foundit.sg/*",
+        "https://wellfound.com/*",
+        "https://*.wellfound.com/*",
+        "https://hirist.tech/*",
+        "https://*.hirist.tech/*",
+        "https://hirist.com/*",
+        "https://*.hirist.com/*",
+        "https://iimjobs.com/*",
+        "https://*.iimjobs.com/*",
+        "https://instahyre.com/*",
+        "https://*.instahyre.com/*",
+        "https://glassdoor.com/*",
+        "https://*.glassdoor.com/*",
+        "https://glassdoor.co.in/*",
+        "https://*.glassdoor.co.in/*",
+        "https://cutshort.io/*",
+        "https://*.cutshort.io/*",
+        "https://internshala.com/*",
+        "https://*.internshala.com/*",
+        "https://dice.com/*",
+        "https://*.dice.com/*",
+        "https://ziprecruiter.com/*",
+        "https://*.ziprecruiter.com/*",
+        "https://ziprecruiter.in/*",
+        "https://*.ziprecruiter.in/*"
+      ],
+      "js": [
+        "src/platforms/content_multi_platform.js"
+      ],
+      "css": [
+        "src/platforms/platform_runner.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://naukri.com/*",
+        "https://*.naukri.com/*",
+        "https://linkedin.com/*",
+        "https://*.linkedin.com/*",
+        "https://indeed.com/*",
+        "https://*.indeed.com/*"
+      ],
+      "js": [
+        "src/autologin/content_autologin.js",
+        "src/brand/content_brand.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.linkedin.com/jobs/*",
+        "https://*.linkedin.com/jobs/*"
+      ],
+      "js": [
+        "src/linkedin/core/dom.js",
+        "src/linkedin/core/wait.js",
+        "src/linkedin/core/pages.js",
+        "src/linkedin/core/job.js",
+        "src/linkedin/jobs/01-config.js",
+        "src/linkedin/jobs/02-debug-log.js",
+        "src/linkedin/jobs/03-submit-pace.js",
+        "src/linkedin/jobs/04-debug-badge.js",
+        "src/linkedin/jobs/05-job-memory.js",
+        "src/linkedin/jobs/06-panel-layout.js",
+        "src/linkedin/jobs/07-messaging.js",
+        "src/linkedin/jobs/08-answers.js",
+        "src/linkedin/jobs/09-apply-button.js",
+        "src/linkedin/jobs/10-applied-detection.js",
+        "src/linkedin/jobs/11-card-tags.js",
+        "src/linkedin/jobs/12-keywords.js",
+        "src/linkedin/jobs/13-skip-rules.js",
+        "src/linkedin/jobs/14-option-choice.js",
+        "src/linkedin/jobs/15-search-url.js",
+        "src/linkedin/jobs/16-search-nav.js",
+        "src/linkedin/jobs/17-filters.js",
+        "src/linkedin/jobs/18-run-control.js",
+        "src/linkedin/jobs/19-panel-ui.js",
+        "src/linkedin/jobs/20-panel-render.js",
+        "src/linkedin/jobs/21-job-cards.js",
+        "src/linkedin/jobs/22-modal.js",
+        "src/linkedin/jobs/23-question-blocks.js",
+        "src/linkedin/jobs/24-modal-buttons.js",
+        "src/linkedin/jobs/24-related-answer-groups.js",
+        "src/linkedin/jobs/24a-answer-engine.js",
+        "src/linkedin/jobs/25-form-fill.js",
+        "src/linkedin/jobs/25a-panel-ask.js",
+        "src/linkedin/jobs/25b-field-tags.js",
+        "src/linkedin/jobs/26-easy-apply-flow.js",
+        "src/linkedin/jobs/27-run-cycle.js",
+        "src/linkedin/jobs/28-run-loop.js",
+        "src/linkedin/jobs/29-init.js",
+        "src/tester/tester.js",
+        "src/sidepanel/bridge.js"
+      ],
+      "css": [
+        "src/linkedin/jobs/panel.css",
+        "src/tester/tester.css",
+        "src/sidepanel/bridge.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://naukri.com/*",
+        "https://*.naukri.com/*"
+      ],
+      "js": [
+        "src/naukri/search-data-main.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://naukri.com/*",
+        "https://*.naukri.com/*"
+      ],
+      "js": [
+        "src/linkedin/jobs/01-config.js",
+        "src/linkedin/core/wait.js",
+        "src/naukri/content_naukri.js",
+        "src/tester/tester.js",
+        "src/sidepanel/bridge.js"
+      ],
+      "css": [
+        "src/linkedin/jobs/panel.css",
+        "src/tester/tester.css",
+        "src/sidepanel/bridge.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.linkedin.com/*",
+        "https://*.linkedin.com/*"
+      ],
+      "js": [
+        "src/linkedin/outreach/outreach_ui.js",
+        "src/linkedin/outreach/content_linkedin_wa.js",
+        "src/linkedin/outreach/content_linkedin_email.js",
+        "src/linkedin/outreach/content_linkedin_commenter.js",
+        "src/linkedin/outreach/content_linkedin_hr.js"
+      ],
+      "css": [
+        "src/linkedin/outreach/outreach_base.css",
+        "src/linkedin/outreach/outreach_wa.css",
+        "src/linkedin/outreach/outreach_email.css",
+        "src/linkedin/outreach/outreach_comment.css",
+        "src/linkedin/outreach/panel_outreach.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://web.whatsapp.com/*"
+      ],
+      "js": [
+        "src/whatsapp/content_whatsapp.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://mail.google.com/*"
+      ],
+      "js": [
+        "src/gmail/content_gmail.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://autoapplycv.in/*",
+        "https://www.autoapplycv.in/*",
+        "https://autoapplycv.vercel.app/*"
+      ],
+      "js": [
+        "src/dashboard/dashboard-bridge.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://*.indeed.com/*"
+      ],
+      "js": [
+        "src/indeed/search-data-main.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://*.indeed.com/*"
+      ],
+      "js": [
+        "src/linkedin/jobs/01-config.js",
+        "src/linkedin/core/wait.js",
+        "src/indeed/content_indeed_run.js",
+        "src/tester/tester.js",
+        "src/sidepanel/bridge.js"
+      ],
+      "css": [
+        "src/linkedin/jobs/panel.css",
+        "src/tester/tester.css",
+        "src/sidepanel/bridge.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.upwork.com/*"
+      ],
+      "js": [
+        "src/linkedin/jobs/01-config.js",
+        "src/upwork/content_upwork.js",
+        "src/sidepanel/bridge.js"
+      ],
+      "css": [
+        "src/linkedin/jobs/panel.css",
+        "src/upwork/panel_upwork.css",
+        "src/sidepanel/bridge.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "side_panel": {
+    "default_path": "src/sidepanel/sidepanel.html"
+  },
+  "options_page": "src/ui/options.html",
+  "action": {
+    "default_title": "REA AutoApply CV Suite",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "linkedin_trackers",
+        "enabled": true,
+        "path": "src/rules/block-linkedin-trackers.json"
+      }
+    ]
+  }
+}

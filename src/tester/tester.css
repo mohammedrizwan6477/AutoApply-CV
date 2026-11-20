@@ -1,0 +1,100 @@
+/* Tester mode bar in the copilot sidebar (src/tester/tester.js). Plain, dark text like the rest of the sidebar. */
+#cp-tester-bar {
+  margin: 8px 12px 0;
+  padding: 8px 10px;
+  border: 1px solid #fcd34d;
+  border-radius: 10px;
+  background: #fffbeb;
+  color: #111827;
+  font-size: 12px;
+  line-height: 1.4;
+  flex-shrink: 0;
+}
+#cp-tester-bar .cp-tester-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#cp-tester-bar .cp-tester-tag {
+  font-weight: 600;
+}
+#cp-tester-bar .cp-tester-track {
+  margin-top: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #fde68a;
+  overflow: hidden;
+}
+#cp-tester-bar .cp-tester-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #4f46e5;
+  transition: width 0.3s ease;
+}
+#cp-tester-bar .cp-tester-fill.is-done {
+  background: #059669;
+}
+#cp-tester-bar .cp-tester-note {
+  margin-top: 6px;
+  color: #111827;
+}
+#cp-tester-bar .cp-tester-actions {
+  margin-top: 6px;
+}
+#cp-tester-bar .cp-tester-btn {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: #111827;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+#cp-tester-bar .cp-tester-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #111827;
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+#cp-tester-bar .cp-tester-checks-head {
+  margin-top: 6px;
+}
+#cp-tester-bar .cp-tester-checks {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+#cp-tester-bar .cp-tester-checks li {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  padding: 3px 0;
+  color: #111827;
+}
+#cp-tester-bar .cp-tester-pill {
+  flex-shrink: 0;
+  min-width: 40px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  text-align: center;
+  border: 1px solid #d1d5db;
+  background: #fff;
+}
+#cp-tester-bar .is-ok .cp-tester-pill {
+  border-color: #a7f3d0;
+  background: #ecfdf5;
+}
+#cp-tester-bar .is-big .cp-tester-pill {
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+#cp-tester-bar .is-small .cp-tester-pill {
+  border-color: #fde68a;
+  background: #fffbeb;
+}
