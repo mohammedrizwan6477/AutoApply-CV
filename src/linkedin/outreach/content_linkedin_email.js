@@ -11,41 +11,42 @@
   window.__linkedInEmailOutreachInjected = true;
 
 
-  const BUILTIN_DEFAULT_SUBJECT = "Application for {job_title} - Alex Morgan (Full Stack Developer | 3 Yrs Exp)";
+  const BUILTIN_DEFAULT_SUBJECT = "Application for {job_title} - Mohammed Rizwan (Full Stack Developer | 3 Years 8 Months Exp)";
   const BUILTIN_DEFAULT_BODY = `Hi {name},
 
-I found your email on LinkedIn via the job post and wanted to reach out to you directly.
+I found your email on LinkedIn via your hiring post regarding the {job_title} role at {company} and wanted to reach out to you directly.
 
-I'm Alex Morgan, a Full Stack Developer with 3 years of experience in PostgreSQL, MongoDB, Express.js, React.js, and Node.js, and I have a strong interest in AI engineering.
+I'm Mohammed Rizwan, a Full Stack Developer with 3 years 8 months of experience in React.js, Next.js, TypeScript, Node.js, Express.js, GraphQL, REST APIs, and PostgreSQL.
 
-I'm actively looking for a new role and would love to be considered for any {job_role_openings} openings on your team. My resume is attached, and my portfolio is linked below.
+I'm actively looking for a new role and would love to be considered for open {job_title} positions on your team. My verified work samples and credentials:
 
-Could we have a quick chat this week? I'd really appreciate the opportunity.
+• Portfolio: https://mrizwan-portfolio-dev.vercel.app
+• GitHub: https://github.com/mohammedrizwan6477
+• LinkedIn: https://linkedin.com/in/mohammedrizwan6477
 
-Portfolio: https://alex-morgan.example.com
-Resume: https://example.com/resume.pdf
-GitHub: https://github.com/alex-morgan
-LinkedIn: https://www.linkedin.com/in/alex-morgan/
+Could we schedule a quick 10-minute chat this week? I'd really appreciate the opportunity.
 
 Thanks & Regards,
-Alex Morgan | +91 9876543210
-Full Stack Developer | alex.morgan@example.com
-____________________________________________________________
-https://www.linkedin.com/in/alex-morgan/`;
+Mohammed Rizwan | +91 9960556477
+Full Stack Developer | mohammedrizwan6477@gmail.com`;
 
   const DEFAULT_SETTINGS = {
     targetKeywords: [
       'react',
       'next.js',
-      'node',
-      'frontend',
-      'full stack',
-      'software engineer',
-      'developer',
-      'javascript',
+      'node.js',
       'typescript',
+      'javascript',
       'python',
-      'web developer'
+      'fastapi',
+      'express.js',
+      'postgresql',
+      'mongodb',
+      'graphql',
+      'rest api',
+      'tailwind',
+      'docker',
+      'aws'
     ],
     subjectTemplate: BUILTIN_DEFAULT_SUBJECT,
     messageTemplate: BUILTIN_DEFAULT_BODY,
@@ -58,7 +59,7 @@ https://www.linkedin.com/in/alex-morgan/`;
     filterJobSeekers: true,
     ignoreKeywords: [...CP_OW_DEFAULT_SKIP_KEYWORDS],           // skip posts that mention any of these
     autoScroll: true,
-    matchAllHiringPosts: true,
+    matchAllHiringPosts: false, // Strict: only posts matching candidate skills are processed
     removeSentPostFromFeed: false,
     hideNonEmailPosts: false,
     debugMode: true,
@@ -149,10 +150,11 @@ https://www.linkedin.com/in/alex-morgan/`;
     merged.targetKeywords = Array.isArray(merged.targetKeywords) && merged.targetKeywords.length > 0
       ? merged.targetKeywords.map((k) => String(k || '').trim()).filter(Boolean)
       : DEFAULT_SETTINGS.targetKeywords;
-    merged.subjectTemplate = (typeof merged.subjectTemplate === 'string' && merged.subjectTemplate.trim() && !/parveen/i.test(merged.subjectTemplate))
+    const isMock = (str) => /alex\s*morgan|alex-morgan|example\.com|9876543210/i.test(String(str || ""));
+    merged.subjectTemplate = (typeof merged.subjectTemplate === 'string' && merged.subjectTemplate.trim() && !/parveen/i.test(merged.subjectTemplate) && !isMock(merged.subjectTemplate))
       ? merged.subjectTemplate
       : BUILTIN_DEFAULT_SUBJECT;
-    merged.messageTemplate = (typeof merged.messageTemplate === 'string' && merged.messageTemplate.trim() && !/parveen/i.test(merged.messageTemplate) && (!/4 years of hands-on experience/i.test(merged.messageTemplate) || /3 years.*8 months/i.test(merged.messageTemplate)))
+    merged.messageTemplate = (typeof merged.messageTemplate === 'string' && merged.messageTemplate.trim() && !/parveen/i.test(merged.messageTemplate) && !isMock(merged.messageTemplate) && (!/4 years of hands-on experience/i.test(merged.messageTemplate) || /3 years.*8 months/i.test(merged.messageTemplate)))
       ? merged.messageTemplate
       : BUILTIN_DEFAULT_BODY;
     return merged;
@@ -169,6 +171,9 @@ https://www.linkedin.com/in/alex-morgan/`;
     try {
       const data = await chrome.storage.local.get(['emailSettings', 'emailLeads', 'contactedEmails', 'duplicateEmailStats', 'emailSkipped']);
       settings = mergeSettings(data.emailSettings);
+      if (data.emailSettings && (/alex\s*morgan|alex-morgan|example\.com|9876543210/i.test(data.emailSettings.subjectTemplate || "") || /alex\s*morgan|alex-morgan|example\.com|9876543210/i.test(data.emailSettings.messageTemplate || ""))) {
+        chrome.storage.local.set({ emailSettings: settings }).catch(() => { });
+      }
       if (Array.isArray(data.emailLeads)) extractedLeads = data.emailLeads;
       if (Array.isArray(data.contactedEmails)) contactedEmails = new Set(data.contactedEmails.map(e => String(e).toLowerCase().trim()));
       if (data.duplicateEmailStats && typeof data.duplicateEmailStats.skippedCount === 'number') {
@@ -997,16 +1002,17 @@ https://www.linkedin.com/in/alex-morgan/`;
         continue;
       }
 
-      // 3. Match Job Titles & Keywords
+      // 3. Strict Skills Keyword Matching: Every job post MUST match candidate's actual technical skills
       const matchedKeyword = matchTargetKeywords(postText);
-      if (!matchedKeyword && !settings.matchAllHiringPosts) {
+      if (!matchedKeyword) {
         recordSkip({
           id: skipKey,
           name: getPostAuthor(post),
           title: extractJobTitle(postText, 'Job Role'),
           company: extractCompany(post, postText),
-          reason: 'Does not match your keywords'
+          reason: 'Skipped: Feed post does not match candidate skills'
         });
+        cpOwMarkSkippedPost(post, { label: 'Skills mismatch', reason: 'does not match candidate skills' });
         continue;
       }
 
@@ -1212,11 +1218,57 @@ https://www.linkedin.com/in/alex-morgan/`;
     return false;
   }
 
+  const GENERIC_ROLE_TERMS = new Set([
+    'developer', 'software engineer', 'engineer', 'full stack', 'frontend', 'backend',
+    'web developer', 'coder', 'programmer', 'hiring', 'role', 'job', 'position', 'urgent',
+    'intern', 'fresher', 'associate', 'lead', 'architect'
+  ]);
+
+  const SKILL_REGEX_ALIASES = {
+    'react': [/\b#?react(?:[\s.]?js)?\b/i, /\b#?reactjs\b/i],
+    'next.js': [/\b#?next(?:[\s.]?js)?\b/i, /\b#?nextjs\b/i],
+    'node.js': [/\b#?node(?:[\s.]?js)?\b/i, /\b#?nodejs\b/i],
+    'typescript': [/\b#?typescript\b/i, /\b#?ts\b/i],
+    'javascript': [/\b#?javascript\b/i, /\b#?js\b/i, /\b#?es6\b/i],
+    'python': [/\b#?python\b/i, /\b#?fastapi\b/i, /\b#?django\b/i, /\b#?flask\b/i],
+    'postgresql': [/\b#?postgres(?:ql)?\b/i],
+    'mongodb': [/\b#?mongo(?:db)?\b/i, /\b#?mern\b/i],
+    'express.js': [/\b#?express(?:[\s.]?js)?\b/i],
+    'graphql': [/\b#?graphql\b/i],
+    'rest api': [/\b#?rest(?:ful)?\s*(?:api|apis)?\b/i],
+    'redux': [/\b#?redux(?:\s*toolkit)?\b/i],
+    'tailwind': [/\b#?tailwind(?:css)?\b/i],
+    'docker': [/\b#?docker\b/i],
+    'aws': [/\b#?aws\b/i, /\bamazon\s*web\s*services\b/i],
+    'fastapi': [/\b#?fastapi\b/i],
+    'prisma': [/\b#?prisma\b/i],
+    'sql': [/\b#?sql\b/i]
+  };
+
   function matchTargetKeywords(text) {
+    if (!text || typeof text !== 'string') return null;
     const lower = text.toLowerCase();
-    for (const kw of settings.targetKeywords) {
+    const keywords = (settings.targetKeywords && settings.targetKeywords.length)
+      ? settings.targetKeywords
+      : DEFAULT_SETTINGS.targetKeywords;
+
+    for (const kw of keywords) {
       const cleaned = kw.trim().toLowerCase();
-      if (cleaned && lower.includes(cleaned)) {
+      if (!cleaned || GENERIC_ROLE_TERMS.has(cleaned)) continue;
+
+      // Check specific alias patterns
+      for (const [key, patterns] of Object.entries(SKILL_REGEX_ALIASES)) {
+        if (cleaned.includes(key) || key.includes(cleaned)) {
+          for (const rx of patterns) {
+            if (rx.test(lower)) return key;
+          }
+        }
+      }
+
+      // Word boundary test for technical skills
+      const escaped = cleaned.replace(/([.*+?^${}()|[\]\\])/g, '\\$1');
+      const directRx = new RegExp(`(?:^|[\\s#,/|&;:(<"'])${escaped}(?:[\\s#,/|&;:)!?>"']|$)`, 'i');
+      if (directRx.test(lower)) {
         return kw.trim();
       }
     }

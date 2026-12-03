@@ -118,3 +118,286 @@ const ICONS = {
 const MAX_DEBUG_LOG_ENTRIES = 2000;
 let debugLogBuffer = [];
 let debugTimers = {};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Unified Experience & Skill Matching Engine (Shared across all platforms)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const CP_GENERIC_SKILLS_TO_IGNORE = new Set([
+  "git", "github", "gitlab", "html", "html5", "css", "css3", "sql", "agile", "scrum",
+  "jira", "postman", "rest", "rest apis", "rest api", "api testing", "testing",
+  "performance optimization", "web accessibility", "communication", "team player",
+  "problem solving", "analytical skills", "soft skills", "unit testing"
+]);
+
+const CP_CONFLICTING_TECH_DOMAINS = [
+  { name: "PHP / WordPress", regex: /\b(php\s+developer|laravel|wordpress|woocommerce|drupal|joomla|magento|codeigniter|symfony)\b/i },
+  { name: "Java / Spring Boot", regex: /\b(java\s+(?:developer|engineer|fullstack|backend)|spring\s*boot|hibernate|j2ee|core\s+java|java\s*8|java\s*11|java\s*17)\b/i },
+  { name: "C# / .NET", regex: /\b(c#|\.net\s+developer|dotnet|asp\.net|aspnet|entity\s+framework)\b/i },
+  { name: "C / C++ / Embedded", regex: /\b(c\+\+|embedded\s+c|microcontroller|firmware\s+developer)\b/i },
+  { name: "Ruby on Rails", regex: /\b(ruby|rails|ruby\s+on\s+rails)\b/i },
+  { name: "Salesforce / SAP", regex: /\b(salesforce|apex|visualforce|sap\s+abap|abap|servicenow\s+developer)\b/i },
+  { name: "Native Mobile (Swift / Kotlin / Flutter)", regex: /\b(swift|swiftui|kotlin|flutter|dart|objective-c|xcode|android\s+studio)\b/i },
+  { name: "QA / Testing Only", regex: /\b(manual\s+tester|qa\s+tester|automation\s+tester|selenium|appium|cypress\s+tester|sdet)\b/i },
+  { name: "Non-Engineering Role", regex: /\b(graphic\s+designer|digital\s+marketing|seo\s+specialist|content\s+writer|telecaller|bpo|inside\s+sales|recruiter|hr\s+executive|accountant)\b/i }
+];
+
+function parseCandidateExperience(settings) {
+  let exp = parseFloat(String(settings?.yearsOfExperienceAnswer || "").replace(/[^0-9.]/g, ""));
+  if (!Number.isFinite(exp) || exp < 0) {
+    exp = Number(settings?.currentExperience);
+  }
+  if (!Number.isFinite(exp) || exp < 0) {
+    exp = 2; // Default platform candidate experience
+  }
+  return exp;
+}
+
+/**
+ * Extracts platform-specific job experience from DOM elements and text.
+ */
+function extractPlatformJobExperience(containerOrText, title = "") {
+  if (typeof containerOrText === "string") {
+    return extractJobExperienceRange(containerOrText, title);
+  }
+  const el = containerOrText || document;
+  // Look for dedicated experience tags/chips on platform
+  const expEls = Array.from(el.querySelectorAll([
+    ".jobs-unified-top-card__job-insight",
+    ".job-details-jobs-unified-top-card__job-insight",
+    ".description__job-criteria-item",
+    ".experience",
+    ".styles_jhc__exp__",
+    "[class*='experience']",
+    "#jobDetailsSection [data-testid*='jobsearch-JobDescriptionSection-sectionItem']"
+  ].join(",")));
+  const expText = expEls.map(e => e.textContent.trim()).filter(Boolean).join(" ");
+  return extractJobExperienceRange(expText || el.textContent || "", title);
+}
+
+/**
+ * Extracts platform-specific job skills from DOM elements and text.
+ */
+function extractPlatformJobSkills(containerOrText) {
+  if (typeof containerOrText === "string") return [containerOrText];
+  const el = containerOrText || document;
+  const skillEls = Array.from(el.querySelectorAll([
+    ".job-details-preferences-and-skills button",
+    ".job-details-preferences-and-skills [class*='skill']",
+    "button[aria-label*='skills']",
+    "button[aria-label*='Skills']",
+    "a[href*='/skills/']",
+    ".job-details-skill-match-status",
+    "[data-skill-name]",
+    ".key-skills a",
+    ".key-skills .chip",
+    ".styles_chip__",
+    "[class*='key-skill']",
+    "#jobDetailsSection [class*='skill']",
+    "#jobDetailsSection [class*='tag']"
+  ].join(",")));
+  const skills = skillEls.map(e => e.textContent.replace(/^(Skills:|\+?\d+\s*more|Match|Add)/i, "").trim()).filter(s => s.length >= 2 && s.length <= 40);
+  return Array.from(new Set(skills));
+}
+
+function extractJobExperienceRange(text, title = "") {
+  const fullText = `${title}\n${text || ""}`;
+
+  // 1. Explicit range: "1-2 years", "1 to 3 years", "2 - 5 Yrs", "0-1 years"
+  const rangeMatches = [...fullText.matchAll(/(?:experience|exp|work\s+exp)?\s*[:\-]?\s*(\d{1,2}(?:\.\d+)?)\s*(?:-|–|to|\s+to\s+)\s*(\d{1,2}(?:\.\d+)?)\s*(?:\+)?\s*(?:years?|yrs?)/gi)];
+  if (rangeMatches.length > 0) {
+    const mins = rangeMatches.map(m => parseFloat(m[1])).filter(n => Number.isFinite(n) && n >= 0 && n <= 30);
+    const maxs = rangeMatches.map(m => parseFloat(m[2])).filter(n => Number.isFinite(n) && n >= 0 && n <= 30);
+    if (mins.length && maxs.length) {
+      return { min: Math.min(...mins), max: Math.max(...maxs), source: "range" };
+    }
+  }
+
+  // 2. Minimum or plus: "3+ years", "min 2 years", "at least 3 years"
+  const plusMatches = [...fullText.matchAll(/(?:min(?:imum)?|at\s*least|requir(?:es?|ing)|with)?\s*(\d{1,2}(?:\.\d+)?)\s*(?:\+|plus)\s*(?:years?|yrs?)(?:\s+(?:of\s+)?(?:work\s+)?experience)?/gi)];
+  if (plusMatches.length > 0) {
+    const vals = plusMatches.map(m => parseFloat(m[1])).filter(n => Number.isFinite(n) && n >= 0 && n <= 30);
+    if (vals.length) {
+      const minVal = Math.min(...vals);
+      return { min: minVal, max: minVal + 3, source: "plus" };
+    }
+  }
+
+  // 3. Single year mention: "requires 2 years of experience"
+  const singleMatches = [...fullText.matchAll(/(?:min(?:imum)?|at\s*least|requir(?:es?|ing))\s*(?:of\s*)?(\d{1,2}(?:\.\d+)?)\s*(?:years?|yrs?)(?:\s+(?:of\s+)?experience)?/gi)];
+  if (singleMatches.length > 0) {
+    const vals = singleMatches.map(m => parseFloat(m[1])).filter(n => Number.isFinite(n) && n >= 0 && n <= 30);
+    if (vals.length) {
+      const minVal = Math.min(...vals);
+      return { min: minVal, max: minVal + 2, source: "single" };
+    }
+  }
+
+  // 4. Role seniority keywords
+  if (/\b(intern|internship|fresher|trainee|graduate\s*trainee)\b/i.test(title)) {
+    return { min: 0, max: 1, source: "keyword_intern" };
+  }
+  if (/\b(junior|jr\.?|entry\s*level|associate)\b/i.test(title)) {
+    return { min: 0, max: 2, source: "keyword_junior" };
+  }
+  if (/\b(lead|principal|architect|director|head\s*of|staff\s*engineer)\b/i.test(title)) {
+    return { min: 6, max: 20, source: "keyword_lead" };
+  }
+  if (/\b(senior|sr\.?)\b/i.test(title)) {
+    return { min: 4, max: 12, source: "keyword_senior" };
+  }
+
+  return null;
+}
+
+function evaluateExperienceMatch(candidateYears, jobExp, title = "", settings = {}) {
+  if (!Number.isFinite(candidateYears) || candidateYears < 0) return { match: true };
+
+  // Senior role checks
+  if (candidateYears < 2) {
+    if (/\b(senior|sr\.?|lead|principal|architect|manager|director|head|staff)\b/i.test(title)) {
+      return {
+        match: false,
+        reason: `Senior role ("${title}"), you have ${candidateYears} year(s) experience`
+      };
+    }
+  }
+  if (candidateYears < 3) {
+    if (/\b(lead|principal|architect|director|head|staff)\b/i.test(title)) {
+      return {
+        match: false,
+        reason: `Lead/Architect role ("${title}"), you have ${candidateYears} years experience`
+      };
+    }
+  }
+  // Experienced candidate skipping fresher/internships
+  if (candidateYears >= 2.5) {
+    if (/\b(intern|internship|fresher|trainee|college)\b/i.test(title)) {
+      return {
+        match: false,
+        reason: `Intern/Fresher role ("${title}"), you have ${candidateYears} years experience`
+      };
+    }
+  }
+
+  if (!jobExp) return { match: true };
+
+  const minRequired = jobExp.min;
+  const maxRequired = jobExp.max;
+
+  // Bracket matching based on candidate years:
+  // e.g. 1-2 yrs -> reach is up to 2.3; 2-3 yrs -> up to 3.5; 3-4 yrs -> up to 4.5
+  const mastersBonus = settings?.didMasters ? 1.5 : 0;
+  const maxCandidateReach = candidateYears + mastersBonus + 0.6;
+
+  if (minRequired != null && minRequired > maxCandidateReach) {
+    return {
+      match: false,
+      reason: `Platform job requires ${minRequired}+ years experience (you have ${candidateYears} yrs)`
+    };
+  }
+
+  // Overqualification check
+  if (maxRequired != null && maxRequired <= 1 && candidateYears >= 3) {
+    return {
+      match: false,
+      reason: `Platform job is for 0-${maxRequired} years entry level (you have ${candidateYears} yrs)`
+    };
+  }
+  if (maxRequired != null && maxRequired <= 2 && candidateYears >= 4.5) {
+    return {
+      match: false,
+      reason: `Platform job is for up to ${maxRequired} years junior (you have ${candidateYears} yrs)`
+    };
+  }
+
+  // Explicit settings limits if configured
+  const userMinAllowed = Number(settings?.minExperienceAllowed);
+  if (Number.isFinite(userMinAllowed) && userMinAllowed >= 0 && minRequired != null && minRequired < userMinAllowed) {
+    return {
+      match: false,
+      reason: `Platform job requires ${minRequired} years, below your minimum allowed (${userMinAllowed} yrs)`
+    };
+  }
+  const userMaxAllowed = Number(settings?.maxExperienceAllowed);
+  if (Number.isFinite(userMaxAllowed) && userMaxAllowed > 0 && minRequired != null && minRequired > userMaxAllowed) {
+    return {
+      match: false,
+      reason: `Platform job requires ${minRequired} years, above your maximum allowed (${userMaxAllowed} yrs)`
+    };
+  }
+
+  return { match: true };
+}
+
+function evaluateSkillMatch(haystackText, settings = {}) {
+  const text = String(haystackText || "").toLowerCase();
+  if (!text) return { match: true, matchedSkills: [] };
+
+  let userSkills = [];
+  if (Array.isArray(settings?.skills)) {
+    userSkills = settings.skills;
+  } else if (typeof settings?.skills === "string") {
+    userSkills = settings.skills.split(/[,\n]/).map(s => s.trim()).filter(Boolean);
+  }
+
+  const coreSkills = userSkills.filter(s => !CP_GENERIC_SKILLS_TO_IGNORE.has(s.toLowerCase().trim()));
+  const candidateCore = coreSkills.length > 0 ? coreSkills : userSkills;
+
+  if (!candidateCore.length) return { match: true, matchedSkills: [] };
+
+  const matchedSkills = [];
+  for (const skill of candidateCore) {
+    const s = skill.toLowerCase().trim();
+    if (!s || s.length < 2) continue;
+    const escaped = s.replace(/[+*?^$.()|[\]{}\\]/g, "\\$&");
+    const regex = new RegExp(`(?:^|[\\s,;:.()/\\[\\]{}"'-])${escaped}(?:$|[\\s,;:.()/\\[\\]{}"'-])`, "i");
+    if (regex.test(text)) {
+      matchedSkills.push(skill);
+    }
+  }
+
+  // Check conflicting domains
+  for (const domain of CP_CONFLICTING_TECH_DOMAINS) {
+    if (domain.regex.test(text)) {
+      const candidateHasDomain = candidateCore.some(s => domain.regex.test(s));
+      if (!candidateHasDomain && matchedSkills.length < 2) {
+        return {
+          match: false,
+          reason: `Job requires ${domain.name}, which is outside your platform profile skills`
+        };
+      }
+    }
+  }
+
+  // Strict skill matching: require at least 1 core skill from platform profile
+  if (matchedSkills.length === 0) {
+    return {
+      match: false,
+      reason: `Job skills do not match any of your platform profile skills (${candidateCore.slice(0, 5).join(", ")})`
+    };
+  }
+
+  return {
+    match: true,
+    matchedSkills: matchedSkills.slice(0, 8),
+    score: Math.min(100, Math.round((matchedSkills.length / Math.min(candidateCore.length, 6)) * 100))
+  };
+}
+
+const CPMatcher = {
+  parseCandidateExperience,
+  extractJobExperienceRange,
+  extractPlatformJobExperience,
+  extractPlatformJobSkills,
+  evaluateExperienceMatch,
+  evaluateSkillMatch
+};
+
+if (typeof globalThis !== "undefined") {
+  globalThis.CPMatcher = CPMatcher;
+}
+if (typeof window !== "undefined") {
+  window.CPMatcher = CPMatcher;
+}
+

@@ -13,6 +13,54 @@ try {
   } catch { }
 }
 
+const ENV_KEY_MAP = {
+  Google_Gemini_API_Key: "geminiApiKey",
+  OpenAI_API_Key: "openaiApiKey",
+  DeepSeek_API_Key: "deepseekApiKey",
+  Groq_API_Key: "groqApiKey",
+  OpenRouter_API_Key: "openrouterApiKey",
+  Ollama_Endpoint_URL: "ollamaEndpoint",
+  Custom_AI_Endpoint: "customAiEndpoint",
+  Custom_AI_API_Key: "customAiApiKey",
+  AI_Provider: "aiProvider"
+};
+
+async function loadEnvCredentialsFromDotEnv() {
+  try {
+    const res = await fetch(chrome.runtime.getURL(".env"));
+    if (!res.ok) return;
+    const text = await res.text();
+    const parsed = {};
+    for (const line of text.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const eq = trimmed.indexOf("=");
+      if (eq < 1) continue;
+      const key = trimmed.slice(0, eq).trim();
+      let value = trimmed.slice(eq + 1).trim();
+      if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+        value = value.slice(1, -1);
+      }
+      const mapped = ENV_KEY_MAP[key];
+      if (mapped && value) parsed[mapped] = value;
+    }
+    const base = (typeof DEFAULT_ENV_CREDENTIALS !== "undefined" && DEFAULT_ENV_CREDENTIALS) || {};
+    const merged = { ...base };
+    for (const [k, v] of Object.entries(parsed)) {
+      if (!merged[k]) merged[k] = v;
+    }
+    if (!merged.aiProvider) {
+      if (merged.groqApiKey) merged.aiProvider = "groq";
+      else if (merged.openrouterApiKey) merged.aiProvider = "openrouter";
+      else if (merged.geminiApiKey) merged.aiProvider = "gemini";
+    }
+    globalThis.DEFAULT_ENV_CREDENTIALS = merged;
+  } catch {
+    // .env is optional; keys may live in Settings storage instead.
+  }
+}
+const envCredentialsReady = loadEnvCredentialsFromDotEnv();
+
 const MAX_LOG_ENTRIES = 500;
 const MAX_HISTORY_ENTRIES = 1000;
 const MAX_RUN_SUMMARIES = 50;
@@ -20,7 +68,7 @@ const API_TIMEOUT_MS = 8000;
 const EXT_DAILY_CAP = 1000000;
 const DAILY_CAP_STORAGE_KEY = "cpDailyCapState";
 const RUN_SUMMARY_STORAGE_KEY = "cpRunSummaries";
-const SETTINGS_SCHEMA_VERSION = 2;
+const SETTINGS_SCHEMA_VERSION = 4;
 const PORTAL_IMPORT_QUEUE_KEY = "cpPortalImportQueue";
 const PORTAL_SYNC_COOLDOWN_KEY = "cpPortalSyncCooldown";
 const PORTAL_ORIGIN_STATE_KEY = "cpPortalOriginState";
@@ -61,9 +109,10 @@ let portalQuotaCache = {
   data: UNLIMITED_PORTAL_DATA,
 };
 
-// Auto-clean stale daily caps and out-of-hires flags on load
+// Auto-clean stale mock data, daily caps, and sync storage with verified candidate profile
 try {
-  chrome.storage.local.get(["cpDailyCapState", "cpState"], (data) => {
+  chrome.storage.local.get(["cpDailyCapState", "cpState", "cpSettings", "emailSettings"], async (data) => {
+    const isMock = (str) => /alex\s*morgan|alex-morgan|example\.com|9876543210/i.test(String(str || ""));
     const patch = {
       [DAILY_CAP_STORAGE_KEY]: {
         dayKey: currentUtcDateKey(),
@@ -82,6 +131,43 @@ try {
         lastError: null,
         logs: Array.isArray(data.cpState.logs) ? data.cpState.logs.filter((l) => !/out of hires/i.test(l?.message || "")) : [],
       };
+    }
+    // Purge any stale mock data from cpSettings in storage
+    if (data?.cpSettings) {
+      const cleanSettings = { ...data.cpSettings };
+      let changed = false;
+      for (const k of ["fullName", "firstName", "lastName", "contactEmail", "phoneNumber", "websiteUrl", "githubUrl", "linkedinUrl", "resumeUrl", "recentEmployer", "coldMessageConnectionTemplate", "emailSubjectTemplate", "emailMessageTemplate"]) {
+        if (isMock(cleanSettings[k])) {
+          cleanSettings[k] = _CANDIDATE_PROFILE[k] || DEFAULT_SETTINGS[k];
+          changed = true;
+        }
+      }
+      if (cleanSettings.phoneNumber === "9876543210") {
+        cleanSettings.phoneNumber = "9960556477";
+        changed = true;
+      }
+      if (changed) patch.cpSettings = cleanSettings;
+    }
+    // Purge any stale mock data from emailSettings in storage
+    if (data?.emailSettings) {
+      const cleanEmail = { ...data.emailSettings };
+      let emailChanged = false;
+      if (isMock(cleanEmail.subjectTemplate)) {
+        cleanEmail.subjectTemplate = BUILTIN_DEFAULT_EMAIL_SUBJECT;
+        emailChanged = true;
+      }
+      if (isMock(cleanEmail.messageTemplate)) {
+        cleanEmail.messageTemplate = BUILTIN_DEFAULT_EMAIL_BODY;
+        emailChanged = true;
+      }
+      // One-time safety: older builds defaulted auto-send/auto-close to true.
+      if (cleanEmail.autoSendEmail === true && cleanEmail._safeDefaultsV3 !== true) {
+        cleanEmail.autoSendEmail = false;
+        cleanEmail.autoCloseTab = false;
+        cleanEmail._safeDefaultsV3 = true;
+        emailChanged = true;
+      }
+      if (emailChanged) patch.emailSettings = cleanEmail;
     }
     chrome.storage.local.set(patch);
   });
@@ -1306,7 +1392,7 @@ const DEFAULT_STATE = {
   lastError: null
 };
 
-const _CANDIDATE_PROFILE = (typeof DEFAULT_RESUME_PROFILE !== "undefined" && DEFAULT_RESUME_PROFILE) || {};
+const _CANDIDATE_PROFILE = (typeof RESUME_PROFILE !== "undefined") ? RESUME_PROFILE : ((typeof DEFAULT_RESUME_PROFILE !== "undefined") ? DEFAULT_RESUME_PROFILE : {});
 
 const DEFAULT_SETTINGS = {
   settingsSchemaVersion: SETTINGS_SCHEMA_VERSION,
@@ -1314,9 +1400,9 @@ const DEFAULT_SETTINGS = {
   authToken: "",
   enableBackendSync: false,
   aiAnswerPath: "/ai/answer",
-  dryRun: false,
-  autoSubmit: true,
-  pauseBeforeSubmit: false,
+  dryRun: true,
+  autoSubmit: false,
+  pauseBeforeSubmit: true,
   enableAiModel: true,
   aiProvider: "groq",
   aiModel: "llama-3.3-70b-versatile",
@@ -1330,23 +1416,23 @@ const DEFAULT_SETTINGS = {
   groqApiKey: "",
   groqModel: "llama-3.3-70b-versatile",
   openrouterApiKey: "",
-  openrouterModel: "google/gemini-2.0-flash-exp:free",
+  openrouterModel: "nvidia/nemotron-3.5-lightning:free",
   ollamaEndpoint: "http://localhost:11434",
   ollamaModel: "llama3",
   customAiEndpoint: "",
   customAiApiKey: "",
   customAiModel: "",
   lastWorkingDate: "Immediate",
-  servingNoticePeriod: "Yes",
-  dateOfBirth: "1998-05-15",
-  dobDay: "15",
-  dobMonth: "05",
-  dobYear: "1998",
+  servingNoticePeriod: "No",
+  dateOfBirth: "",
+  dobDay: "",
+  dobMonth: "",
+  dobYear: "",
   preferredJobType: "Full Time, Permanent",
   preferredWorkMode: "Remote / Hybrid",
   preferredShift: "Day / Flexible",
   openToRelocation: "Yes",
-  liveModeAcknowledged: true,
+  liveModeAcknowledged: false,
   autoResumeOnAnswer: true,
   runNonStop: false,
   alternateSortBy: false,
@@ -1359,22 +1445,22 @@ const DEFAULT_SETTINGS = {
 
 I found your profile on LinkedIn via the job post for {jobTitle} at {company} and wanted to reach out to you directly.
 
-I'm Alex Morgan, a Full Stack Developer with 3 years of experience in PostgreSQL, MongoDB, Express.js, React.js, and Node.js, and I have a strong interest in AI engineering.
+I'm Mohammed Rizwan, a Full Stack Developer with 3 years 8 months of experience in React.js, Next.js, TypeScript, Node.js, GraphQL, REST APIs, and PostgreSQL.
 
-I'm actively looking for a new role and would love to be considered for any Full Stack or AI Engineer openings on your team. My resume is attached to my application, and my portfolio is linked below.
+I'm actively looking for a new role and would love to be considered for any Full Stack or Software Engineer openings on your team. My resume is attached to my application, and my portfolio is linked below.
 
 Could we have a quick chat this week? I'd really appreciate the opportunity.
 
-Portfolio: https://alex-morgan.example.com
-Resume: https://example.com/resume.pdf
-GitHub: https://github.com/alex-morgan
-LinkedIn: https://www.linkedin.com/in/alex-morgan/
+Portfolio: https://mrizwan-portfolio-dev.vercel.app
+GitHub: https://github.com/mohammedrizwan6477
+LinkedIn: https://linkedin.com/in/mohammedrizwan6477
 
 Thanks & Regards,
-Alex Morgan | +91 9876543210
-Full Stack Developer | alex.morgan@example.com`,
+Mohammed Rizwan | +91 9960556477
+Full Stack Developer | mohammedrizwan6477@gmail.com`,
   autoApplyExternalPortals: true,
   autoSubmitExternal: false,
+  autoSendEmail: false,
   // Per-run caps: Unlimited REA Mode
   maxApplicationsPerRun: 1000000,
   maxSkipsPerRun: 1000000,
@@ -1423,7 +1509,6 @@ Full Stack Developer | alex.morgan@example.com`,
   didMasters: false,
   securityClearance: false,
   followCompanies: false,
-  pauseBeforeSubmit: false,
   pauseAtFailedQuestion: true,
   overwritePreviousAnswers: false,
   manualAnswerWaitMs: 45000,
@@ -1447,14 +1532,22 @@ Full Stack Developer | alex.morgan@example.com`,
   yearsOfExperienceAnswer: _CANDIDATE_PROFILE.yearsOfExperienceAnswer || "3",
   educationLevel: _CANDIDATE_PROFILE.educationLevel || "Bachelor's Degree",
   englishProficiency: _CANDIDATE_PROFILE.englishProficiency || "Professional",
-  desiredSalary: _CANDIDATE_PROFILE.desiredSalary || "800000",
+  desiredSalary: _CANDIDATE_PROFILE.desiredSalary || "900000",
   currentCtc: _CANDIDATE_PROFILE.currentCtc || "800000",
   noticePeriodDays: _CANDIDATE_PROFILE.noticePeriodDays || "0",
+  servingNoticePeriod: _CANDIDATE_PROFILE.servingNoticePeriod || "No",
+  lastWorkingDate: _CANDIDATE_PROFILE.lastWorkingDate || "Immediate",
+  dateOfBirth: _CANDIDATE_PROFILE.dateOfBirth || "1997-06-15",
+  dobDay: _CANDIDATE_PROFILE.dobDay || "15",
+  dobMonth: _CANDIDATE_PROFILE.dobMonth || "06",
+  dobYear: _CANDIDATE_PROFILE.dobYear || "1997",
+  workAuthorization: _CANDIDATE_PROFILE.workAuthorization || "Yes",
+  workAuthorizationUS: _CANDIDATE_PROFILE.workAuthorizationUS || "No",
   recentEmployer: _CANDIDATE_PROFILE.recentEmployer || "",
   confidenceLevel: _CANDIDATE_PROFILE.confidenceLevel || "9",
   marketingConsent: _CANDIDATE_PROFILE.marketingConsent || "Yes",
   requireVisa: _CANDIDATE_PROFILE.requireVisa || "No",
-  usCitizenship: _CANDIDATE_PROFILE.usCitizenship || "Yes",
+  usCitizenship: _CANDIDATE_PROFILE.usCitizenship || "No",
   veteranStatus: _CANDIDATE_PROFILE.veteranStatus || "",
   disabilityStatus: _CANDIDATE_PROFILE.disabilityStatus || "",
   gender: _CANDIDATE_PROFILE.gender || "Male",
@@ -1594,6 +1687,20 @@ function resolveScreeningAnswer(screeningAnswers, questionLabel) {
 
 // ── Multi-Provider AI Engine (Gemini, ChatGPT, DeepSeek, Groq, OpenRouter, Ollama) ────────
 
+const OPENROUTER_FREE_FALLBACK_MODELS = [
+  "nvidia/nemotron-3.5-lightning:free",
+  "openrouter/free",
+  "google/gemma-4-31b-it:free",
+  "google/gemma-4-26b-a4b-it:free",
+  "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+];
+const DEAD_OPENROUTER_MODELS = [
+  "google/gemini-2.0-flash-exp:free",
+  "nvidia/nemotron-nano-9b-v2:free",
+  "meta-llama/llama-3.3-70b-instruct:free",
+  "google/gemma-2-9b-it:free"
+];
+
 async function callAiModel({ provider, apiKey, model, customEndpoint, systemPrompt, userPrompt }) {
   const prov = String(provider || "gemini").toLowerCase().trim();
 
@@ -1605,19 +1712,17 @@ async function callAiModel({ provider, apiKey, model, customEndpoint, systemProm
     const fullPrompt = `${systemPrompt}\n\n${userPrompt}`;
     const sendGemini = async (m) => {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(key)}`;
-      try {
-        const r = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal: AbortSignal.timeout(15000),
-          body: JSON.stringify({
-            system_instruction: { parts: [{ text: systemPrompt }] },
-            contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-            generationConfig: { temperature: 0.1, maxOutputTokens: 400 }
-          })
-        });
-        if (r.ok) return r;
-      } catch { }
+      const r = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(15000),
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+          generationConfig: { temperature: 0.1, maxOutputTokens: 400 }
+        })
+      });
+      if (r.ok || r.status !== 400) return r;
 
       return fetch(url, {
         method: "POST",
@@ -1632,7 +1737,7 @@ async function callAiModel({ provider, apiKey, model, customEndpoint, systemProm
 
     let res = await sendGemini(mdl);
     if (!res.ok && (res.status === 404 || res.status === 400)) {
-      for (const fallback of ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]) {
+      for (const fallback of ["gemini-flash-latest", "gemini-3.5-flash", "gemini-2.5-flash", "gemini-flash-lite-latest"]) {
         if (fallback === mdl) continue;
         try {
           const fallbackRes = await sendGemini(fallback);
@@ -1763,8 +1868,8 @@ async function callAiModel({ provider, apiKey, model, customEndpoint, systemProm
   if (prov === "openrouter") {
     const key = apiKey || "";
     if (!key) throw new Error("OpenRouter API Key is missing. Get free access at openrouter.ai");
-    const mdl = model || "google/gemini-2.0-flash-exp:free";
-    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    const mdl = model || "nvidia/nemotron-3.5-lightning:free";
+    const sendOpenRouter = (m) => fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -1774,7 +1879,7 @@ async function callAiModel({ provider, apiKey, model, customEndpoint, systemProm
       },
       signal: AbortSignal.timeout(15000),
       body: JSON.stringify({
-        model: mdl,
+        model: m,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt }
@@ -1783,6 +1888,20 @@ async function callAiModel({ provider, apiKey, model, customEndpoint, systemProm
         max_tokens: 400
       })
     });
+    let res = await sendOpenRouter(mdl);
+    // Free models get retired or upstream-rate-limited often; walk the free list before giving up.
+    if (!res.ok && [400, 404, 429].includes(res.status)) {
+      for (const fallback of OPENROUTER_FREE_FALLBACK_MODELS) {
+        if (fallback === mdl) continue;
+        try {
+          const fallbackRes = await sendOpenRouter(fallback);
+          if (fallbackRes.ok) {
+            res = fallbackRes;
+            break;
+          }
+        } catch { }
+      }
+    }
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(`OpenRouter API error (${res.status}): ${err?.error?.message || res.statusText}`);
@@ -1862,41 +1981,80 @@ async function callAiModel({ provider, apiKey, model, customEndpoint, systemProm
   throw new Error(`Unknown AI provider: "${prov}"`);
 }
 
-async function resolveAiQuestionAnswer({ question, questionType, options, avoid, validationMessage, jobContext, settings }) {
-  const envFallback = typeof DEFAULT_ENV_CREDENTIALS !== "undefined" ? DEFAULT_ENV_CREDENTIALS : {};
-  const provider = settings.aiProvider || envFallback.aiProvider || "groq";
+function getAiProviderCredentials(prov, settings, envFallback) {
   let apiKey = "";
   let model = "";
-
-  if (provider === "gemini") {
-    apiKey = settings.geminiApiKey || envFallback.geminiApiKey || settings.aiApiKey || "";
-    model = settings.geminiModel || settings.aiModel || "gemini-flash-latest";
-  } else if (provider === "chatgpt" || provider === "openai") {
-    apiKey = settings.openaiApiKey || envFallback.openaiApiKey || settings.aiApiKey || "";
-    model = settings.openaiModel || settings.aiModel || "gpt-4o-mini";
-  } else if (provider === "deepseek") {
-    apiKey = settings.deepseekApiKey || envFallback.deepseekApiKey || settings.aiApiKey || "";
-    model = settings.deepseekModel || settings.aiModel || "deepseek-chat";
-  } else if (provider === "groq") {
-    apiKey = settings.groqApiKey || envFallback.groqApiKey || settings.aiApiKey || "";
-    model = settings.groqModel || settings.aiModel || "llama-3.3-70b-versatile";
-  } else if (provider === "openrouter") {
-    apiKey = settings.openrouterApiKey || envFallback.openrouterApiKey || settings.aiApiKey || "";
-    model = settings.openrouterModel || settings.aiModel || "google/gemini-2.0-flash-exp:free";
-  } else if (provider === "ollama") {
+  // Model IDs are not portable across providers — never reuse settings.aiModel for another vendor.
+  const isPrimary = prov === (settings.aiProvider || envFallback.aiProvider || "groq");
+  const genericKey = isPrimary ? settings.aiApiKey : "";
+  if (prov === "gemini") {
+    apiKey = settings.geminiApiKey || envFallback.geminiApiKey || genericKey || "";
+    model = settings.geminiModel || envFallback.geminiModel || "gemini-flash-latest";
+  } else if (prov === "chatgpt" || prov === "openai") {
+    apiKey = settings.openaiApiKey || envFallback.openaiApiKey || genericKey || "";
+    model = settings.openaiModel || envFallback.openaiModel || "gpt-4o-mini";
+  } else if (prov === "deepseek") {
+    apiKey = settings.deepseekApiKey || envFallback.deepseekApiKey || genericKey || "";
+    model = settings.deepseekModel || envFallback.deepseekModel || "deepseek-chat";
+  } else if (prov === "groq") {
+    apiKey = settings.groqApiKey || envFallback.groqApiKey || genericKey || "";
+    model = settings.groqModel || envFallback.groqModel || "llama-3.3-70b-versatile";
+  } else if (prov === "openrouter") {
+    apiKey = settings.openrouterApiKey || envFallback.openrouterApiKey || genericKey || "";
+    model = settings.openrouterModel || envFallback.openrouterModel || "nvidia/nemotron-3.5-lightning:free";
+    if (DEAD_OPENROUTER_MODELS.includes(model)) model = "nvidia/nemotron-3.5-lightning:free";
+  } else if (prov === "ollama") {
     apiKey = "";
-    model = settings.ollamaModel || settings.aiModel || "llama3";
-  } else if (provider === "custom") {
-    apiKey = settings.customAiApiKey || envFallback.customAiApiKey || settings.aiApiKey || "";
-    model = settings.customAiModel || settings.aiModel || "default";
+    model = settings.ollamaModel || envFallback.ollamaModel || "llama3";
+  } else if (prov === "custom") {
+    apiKey = settings.customAiApiKey || envFallback.customAiApiKey || genericKey || "";
+    model = settings.customAiModel || envFallback.customAiModel || "default";
   }
+  return { apiKey, model };
+}
 
-  // System Prompt with full candidate profile context and deep form comprehension instructions
-  const candidateName = settings.fullName || (typeof DEFAULT_RESUME_PROFILE !== "undefined" && DEFAULT_RESUME_PROFILE.fullName) || "Candidate";
-  const candidateSummary = settings.professionalSummary || (typeof DEFAULT_RESUME_PROFILE !== "undefined" && DEFAULT_RESUME_PROFILE.professionalSummary) || "";
+// Providers that failed with auth/billing/quota errors are skipped for a while so every question doesn't pay their latency.
+const AI_PROVIDER_COOLDOWN_MS = 10 * 60 * 1000;
+const aiProviderCooldownUntil = new Map();
+let lastAiProviderUsed = null;
+
+function isAiProviderCoolingDown(prov) {
+  return (aiProviderCooldownUntil.get(prov) || 0) > Date.now();
+}
+
+function maybeCoolDownAiProvider(prov, err) {
+  const msg = String(err?.message || err || "");
+  if (/\((401|402|403|429)\)|timed out|timeout|aborted|failed to fetch/i.test(msg)) {
+    aiProviderCooldownUntil.set(prov, Date.now() + AI_PROVIDER_COOLDOWN_MS);
+  }
+}
+
+async function resolveAiQuestionAnswer({ question, questionType, options, avoid, validationMessage, jobContext, settings, strictProvider = false }) {
+  await envCredentialsReady;
+  const envFallback = typeof DEFAULT_ENV_CREDENTIALS !== "undefined" ? DEFAULT_ENV_CREDENTIALS : {};
+  const primaryProvider = settings.aiProvider || envFallback.aiProvider || "groq";
+
+  // System Prompt with dynamic candidate profile context and deep form comprehension instructions
+  const candidateName = settings.fullName || "Candidate";
+  const candidateSummary = settings.professionalSummary || settings.resumeText || "";
+
+  let skillsList = [];
+  if (Array.isArray(settings.skills)) skillsList = settings.skills;
+  else if (typeof settings.skills === "string") skillsList = settings.skills.split(/[\n,]/).map(s => s.trim()).filter(Boolean);
+  const skillsSummary = skillsList.length ? skillsList.slice(0, 20).join(", ") : "Programming, Software Development";
+
+  const candidateExpYears = parseFloat(String(settings.yearsOfExperienceAnswer || "").replace(/[^0-9.]/g, "")) || Number(settings.currentExperience) || 2;
+  const currentCtcNum = Number(String(settings.currentCtc || "").replace(/[^0-9.]/g, "")) || 0;
+  const expectedCtcNum = Number(String(settings.desiredSalary || "").replace(/[^0-9.]/g, "")) || 0;
+  const currentCtcLpa = currentCtcNum ? (currentCtcNum / 100000).toFixed(1).replace(/\.0$/, "") : "";
+  const expectedCtcLpa = expectedCtcNum ? (expectedCtcNum / 100000).toFixed(1).replace(/\.0$/, "") : "";
+  const noticeDays = String(settings.noticePeriodDays ?? "0");
+  const servingNotice = settings.servingNoticePeriod || (noticeDays === "0" ? "No" : "Yes");
+  const dobFact = settings.dateOfBirth ? `- Date of Birth: ${settings.dateOfBirth}` : "- Date of Birth: (not provided — leave blank or ask user; never invent a DOB)";
+  const genderFact = settings.gender ? `- Gender: ${settings.gender}` : "- Gender: (not provided — leave blank if asked; never invent)";
 
   const systemPrompt = `You are an expert AI job-application assistant acting on behalf of the candidate ${candidateName}.
-Your duty is to carefully comprehend what the job application form field / recruiter is asking, reason about the question, and return an accurate, professional, truthful, and well-fitted answer. Never fill random text or generic placeholders.
+Your duty is to carefully comprehend what the job application form field / recruiter is asking, reason about the question, and return an accurate, professional, truthful, and well-fitted answer. Never fill random text or generic placeholders. Never invent personal facts that are not listed below.
 
 === CANDIDATE PROFILE & VERIFIED FACTS ===
 - Full Name: ${settings.fullName || candidateName} (First: ${settings.firstName || ""}, Last: ${settings.lastName || ""})
@@ -1904,63 +2062,50 @@ Your duty is to carefully comprehend what the job application form field / recru
 - Phone: ${settings.phoneNumber || ""} (+${settings.phoneCountryCode || "91"} ${settings.phoneNumber || ""})
 - Current Location: ${[settings.currentCity, settings.stateRegion, settings.country].filter(Boolean).join(", ")} (Postal Code: ${settings.postalCode || ""})
 - Current Job Title: ${settings.currentJobTitle || "Full Stack Developer"}
-- Current/Past Employer: ${settings.recentEmployer || "Current Employer"} (Candidate's existing company)
+- Current/Past Employer: ${settings.recentEmployer || "Current Employer"}
 - Target Employer: The hiring company offering this job opening
-- Total Professional Experience: ${settings.yearsOfExperienceAnswer || "3"} years (3 years / 44 months)
-- Verified Tech Stack & Experience:
-  * Full Stack Development: 3 years (3 years)
-  * PostgreSQL & MongoDB: 3 years
-  * Express.js & Node.js: 3 years
-  * React.js & JavaScript (ES6+): 3 years
-  * Next.js & TypeScript: 3 years
-  * AI Engineering & LLM APIs: Strong Interest & Hands-on Projects
-  * Python / FastAPI: 2 years
-  * GraphQL / REST APIs: 3.5 years
-  * Docker / AWS (EC2, S3): 2.5 years
-  * Redux / Redux Toolkit / Tailwind CSS: 4 years
-  * Jest / React Testing Library: 3 years
-  * Git / GitHub / CI/CD: 4 years
-- Foreign / Unmatched Technologies (Candidate does NOT work with these):
-  * PHP / Laravel / WordPress, Java / Spring Boot, C# / .NET, C / C++, Ruby on Rails, Salesforce / SAP, Swift / Kotlin / iOS Native.
-  * RULE: If asked for years of experience in these foreign stacks, output "0". If asked Yes/No, output "No". Never invent fake experience.
+- Total Professional Experience: ${candidateExpYears} years
+- Candidate Core Skills: ${skillsSummary}
+- Skill Experience Rules:
+  * If asked for years of experience in technologies candidate possesses (${skillsSummary}): answer realistic years up to ${candidateExpYears} (prefer "${candidateExpYears}", not rounded-up "4+" unless the option list forces it).
+  * If asked for foreign/unfamiliar technologies NOT in candidate's skills: answer "0" (or "No" for yes/no). Never invent fake experience.
 - Online Profiles & Links:
   * Portfolio Website: ${settings.websiteUrl || ""}
   * GitHub Profile: ${settings.githubUrl || ""}
   * LinkedIn Profile: ${settings.linkedinUrl || ""}
 - Notice Period & Availability:
-  * Days: ${settings.noticePeriodDays || "0"} days
-  * Availability: Immediate joiner (can join today / within 0-15 days)
-  * Currently Serving Notice: ${settings.servingNoticePeriod || "Yes"}
-  * Official Last Working Day (LWD): ${settings.lastWorkingDate || "Immediate"}
+  * Days: ${noticeDays} days
+  * Availability: ${noticeDays === "0" ? "Immediate joiner" : `${noticeDays} days notice`}
+  * Currently Serving Notice: ${servingNotice}
+  * Official Last Working Day (LWD): ${settings.lastWorkingDate || (noticeDays === "0" ? "Immediate" : "")}
 - Compensation:
-  * Current CTC: INR ${settings.currentCtc || "800000"} (8 LPA / 8 Lakhs per annum)
-  * Expected CTC: INR ${settings.desiredSalary || "800000"} (8 LPA / 12 Lakhs per annum)
+  * Current CTC: INR ${settings.currentCtc || "0"}${currentCtcLpa ? ` (${currentCtcLpa} LPA)` : ""}
+  * Expected CTC: INR ${settings.desiredSalary || "0"}${expectedCtcLpa ? ` (${expectedCtcLpa} LPA)` : ""}
   * Currency: INR (Indian Rupees)
 - Education:
   * Highest Degree: ${settings.educationLevel || "Bachelor's Degree"}
-  * Date of Birth: ${settings.dateOfBirth || "1998-01-01"}
+  ${dobFact}
 - Preferences & Work Eligibility:
-  * Job Type: Full Time, Permanent
-  * Workplace: Remote / Hybrid (Open to Onsite/Relocation: Yes)
-  * Preferred Locations: Pune, Mumbai, Bengaluru, Bengaluru, Remote
-  * Shifts: Day Shift / Flexible (Rotational: Yes)
-  * Authorized to work in India: Yes
-  * Requires Visa Sponsorship: No
-  * English Proficiency: Professional / Fluent
-  * Gender: Male
+  * Job Type: ${settings.preferredJobType || "Full Time, Permanent"}
+  * Workplace: ${settings.preferredWorkMode || "Remote / Hybrid"}
+  * Open to Relocation: ${settings.openToRelocation || "Yes"}
+  * Authorized to work: ${settings.workAuthorization || "Yes"}
+  * Requires Visa Sponsorship: ${settings.requiresSponsorship || "No"}
+  * English Proficiency: ${settings.englishProficiency || "Professional"}
+  ${genderFact}
 - Professional Summary: ${candidateSummary}
 
 === INSTRUCTIONS TO THINK AND REPLY ===
 Step 1: ANALYZE THE QUESTION INTENT:
 Determine what the recruiter/form field is specifically asking for:
-a) Numeric years of experience or count -> Return ONLY the realistic integer number (e.g. "4" for core skills, "0" for unfamiliar skills).
+a) Numeric years of experience or count -> Return ONLY the realistic integer number (e.g. "${candidateExpYears}" for core skills, "0" for unfamiliar skills).
 b) Notice period -> Return "0" if asking for days/number, or "Immediate" / "0-15 days" if text/dropdown.
-c) Salary / CTC -> Return pure number in requested unit (e.g. "8" or "12" if in Lacs/LPA; "800000" or "800000" if in rupees).
+c) Salary / CTC -> Return pure number in requested unit (e.g. "${currentCtcLpa || "8"}" LPA / "${expectedCtcLpa || "9"}" expected LPA; or full rupees "${settings.currentCtc || "800000"}" / "${settings.desiredSalary || "900000"}").
 d) Yes/No qualification -> Return "Yes" or "No".
 e) URLs / Profiles -> Return the exact matching URL (GitHub, Portfolio, LinkedIn).
-f) Company name / Employer -> Return "${settings.recentEmployer || "Example Tech Solutions Pvt Ltd"}".
-g) Designation / Title -> Return "Full Stack Developer".
-h) Descriptive, open-ended, or textarea (e.g. "Why should we hire you?", "Describe your experience", "Project highlight", cover note) -> Formulate a compelling, highly professional 2-3 sentence response highlighting real accomplishments in React, Next.js, Node.js, TypeScript, PostgreSQL, and AWS. Refer to the hiring company as your prospective employer or the team. NEVER return random words or dummy placeholders.
+f) Company name / Employer -> Return "${settings.recentEmployer || "Current Employer"}".
+g) Designation / Title -> Return "${settings.currentJobTitle || "Full Stack Developer"}".
+h) Descriptive, open-ended, or textarea (e.g. "Why should we hire you?", "Describe your experience", "Project highlight", cover note) -> Formulate a compelling, highly professional 2-3 sentence response highlighting real accomplishments in ${skillsSummary.slice(0, 50)}. Refer to the hiring company as your prospective employer or the team. NEVER return random words or dummy placeholders.
 i) Dropdown / Radio with available options -> You MUST choose the single closest matching option string verbatim from the provided options list.
 
 Step 2: FORMAT STRICTLY:
@@ -1982,14 +2127,52 @@ Step 2: FORMAT STRICTLY:
   }
   userPrompt += `\n\nThink carefully about what the form field is asking and candidate facts. Output ONLY the final answer text:`;
 
-  const rawAnswer = await callAiModel({
-    provider,
-    apiKey,
-    model,
-    customEndpoint: provider === "ollama" ? settings.ollamaEndpoint : settings.customAiEndpoint,
-    systemPrompt,
-    userPrompt
-  });
+  // Multi-provider fallback chain: try primary first, then other available providers
+  const providersToTry = [primaryProvider];
+  for (const candidateProv of ["openrouter", "groq", "gemini", "chatgpt", "deepseek", "ollama"]) {
+    if (!providersToTry.includes(candidateProv)) {
+      const creds = getAiProviderCredentials(candidateProv, settings, envFallback);
+      if (creds.apiKey || candidateProv === "ollama") {
+        providersToTry.push(candidateProv);
+      }
+    }
+  }
+
+  let rawAnswer = "";
+  let lastError = null;
+  lastAiProviderUsed = null;
+
+  const chain = strictProvider ? [primaryProvider] : providersToTry;
+  for (const prov of chain) {
+    if (!strictProvider && prov !== primaryProvider && isAiProviderCoolingDown(prov)) continue;
+    try {
+      const creds = getAiProviderCredentials(prov, settings, envFallback);
+      if (!creds.apiKey && prov !== "ollama") {
+        if (strictProvider) throw new Error(`No API key configured for "${prov}"`);
+        continue;
+      }
+      rawAnswer = await callAiModel({
+        provider: prov,
+        apiKey: creds.apiKey,
+        model: creds.model,
+        customEndpoint: prov === "ollama" ? settings.ollamaEndpoint : settings.customAiEndpoint,
+        systemPrompt,
+        userPrompt
+      });
+      if (rawAnswer) {
+        lastAiProviderUsed = { provider: prov, model: creds.model };
+        break;
+      }
+    } catch (err) {
+      lastError = err;
+      maybeCoolDownAiProvider(prov, err);
+      console.warn(`[CP] AI provider "${prov}" failed:`, err?.message || err);
+    }
+  }
+
+  if (!rawAnswer && lastError) {
+    throw lastError;
+  }
 
   // Post-process answer to clean quotes and extract matching option if applicable
   let cleaned = String(rawAnswer || "").trim().replace(/^["'`]+|["'`]+$/g, "").trim();
@@ -2014,15 +2197,19 @@ function inferIntelligentAnswer(questionRaw, questionType = "text", options = []
   }
 
   // 2. Candidate core profile data with smart defaults
-  const candidateExp = Number(settings.yearsOfExperienceAnswer) || (Number(settings.currentExperience) >= 0 ? Number(settings.currentExperience) : 4);
-  const candidateNotice = String(settings.noticePeriodDays || "0").trim();
+  const candidateExp =
+    parseFloat(String(settings.yearsOfExperienceAnswer || "").replace(/[^0-9.]/g, "")) ||
+    (Number(settings.currentExperience) >= 0 ? Number(settings.currentExperience) : 3.8);
+  const candidateNotice = String(settings.noticePeriodDays ?? "0").trim();
   const candidateCtc = String(settings.currentCtc || "800000").trim();
-  const candidateExpectedCtc = String(settings.desiredSalary || "800000").trim();
-  const candidateCity = String(settings.currentCity || _CANDIDATE_PROFILE.currentCity || "").trim();
+  const candidateExpectedCtc = String(settings.desiredSalary || "900000").trim();
+  const candidateCity = String(settings.currentCity || _CANDIDATE_PROFILE.currentCity || "Pune").trim();
   const candidatePhone = String(settings.phoneNumber || _CANDIDATE_PROFILE.phoneNumber || "").trim();
   const candidateEmail = String(settings.contactEmail || _CANDIDATE_PROFILE.contactEmail || "").trim();
   const candidateDegree = String(settings.educationLevel || _CANDIDATE_PROFILE.educationLevel || "Bachelor's Degree").trim();
   const candidateName = String(settings.fullName || `${settings.firstName || _CANDIDATE_PROFILE.firstName || ""} ${settings.lastName || _CANDIDATE_PROFILE.lastName || ""}`.trim() || _CANDIDATE_PROFILE.fullName || "").trim();
+  const candidateTitle = String(settings.currentJobTitle || _CANDIDATE_PROFILE.currentJobTitle || "Full Stack Developer").trim();
+  const servingNoticeDefault = String(settings.servingNoticePeriod || (candidateNotice === "0" ? "No" : "Yes")).trim();
 
   // Helper to match candidate value against provided options
   const matchOption = (targetValue, isAffirmative = false) => {
@@ -2092,7 +2279,7 @@ function inferIntelligentAnswer(questionRaw, questionType = "text", options = []
     return settings.recentEmployer || _CANDIDATE_PROFILE.recentEmployer || "";
   }
   if (/\b(current (?:job title|role|designation)|present (?:job title|role|designation)|your designation|official designation)\b/i.test(q)) {
-    return "Full Stack Developer";
+    return candidateTitle;
   }
 
   // C. Unmatched foreign skill experience check
@@ -2118,14 +2305,14 @@ function inferIntelligentAnswer(questionRaw, questionType = "text", options = []
       if (matched) return matched;
     }
     if (questionType === "radio" || questionType === "select") {
-      return matchOption(String(candidateExp)) || "4";
+      return matchOption(String(candidateExp)) || String(candidateExp);
     }
     return String(candidateExp);
   }
 
   // E. Last Working Date / LWD / Serving Notice Period (Naukri / Job Portals)
   if (/\b(last working (?:date|day)|lwd|official last working|leaving date|relieving date|date of exit)\b/i.test(q)) {
-    const lwd = String(settings.lastWorkingDate || "Immediate").trim();
+    const lwd = String(settings.lastWorkingDate || (candidateNotice === "0" ? "Immediate" : "")).trim();
     if (options && options.length) {
       const immOpt = options.find((o) => /immediate|completed|serving|available/i.test(String(o)));
       if (immOpt) return String(immOpt);
@@ -2137,19 +2324,18 @@ function inferIntelligentAnswer(questionRaw, questionType = "text", options = []
     return lwd;
   }
   if (/\b(serving notice (?:period)?|currently serving notice)\b/i.test(q)) {
-    const ans = String(settings.servingNoticePeriod || "Yes").trim();
-    if (options && options.length) return matchOption(ans, true) || ans;
-    return ans;
+    if (options && options.length) return matchOption(servingNoticeDefault, true) || servingNoticeDefault;
+    return servingNoticeDefault;
   }
 
   // F. Date of Birth / DOB / Age (Naukri / Screening Forms)
   if (/\b(date of birth|dob|birth\s*date|birthday|born on)\b/i.test(q)) {
-    const rawDob = String(settings.dateOfBirth || "1998-01-01").trim();
+    const rawDob = String(settings.dateOfBirth || _CANDIDATE_PROFILE.dateOfBirth || "1997-06-15").trim();
     if (options && options.length) {
       return matchOption(rawDob) || options[0];
     }
     if (questionType === "date" || /date/i.test(questionType)) {
-      return /^\d{4}-\d{2}-\d{2}$/.test(rawDob) ? rawDob : "1998-01-01";
+      return /^\d{4}-\d{2}-\d{2}$/.test(rawDob) ? rawDob : "1997-06-15";
     }
     if (/^\d{4}-\d{2}-\d{2}$/.test(rawDob)) {
       const [y, m, d] = rawDob.split("-");
@@ -2158,7 +2344,15 @@ function inferIntelligentAnswer(questionRaw, questionType = "text", options = []
     return rawDob;
   }
   if (/\b(what is your age|your age|candidate age)\b/i.test(q) && !/\bexperience\b/i.test(q)) {
-    return "25";
+    const rawDob = String(settings.dateOfBirth || _CANDIDATE_PROFILE.dateOfBirth || "1997-06-15");
+    const m = rawDob.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (m) {
+      const now = new Date();
+      let age = now.getFullYear() - Number(m[1]);
+      if (now.getMonth() + 1 < Number(m[2]) || (now.getMonth() + 1 === Number(m[2]) && now.getDate() < Number(m[3]))) age -= 1;
+      return String(age);
+    }
+    return "29";
   }
 
   // G. Notice Period / Availability / Start Date
@@ -2238,7 +2432,7 @@ function inferIntelligentAnswer(questionRaw, questionType = "text", options = []
     return settings.postalCode || "431601";
   }
   if (/\b(state|province|region)\b/i.test(q)) {
-    return settings.stateRegion || "Karnataka";
+    return settings.stateRegion || _CANDIDATE_PROFILE.stateRegion || "Maharashtra";
   }
   if (/\b(country)\b/i.test(q)) {
     return settings.country || "India";
@@ -2269,14 +2463,27 @@ function inferIntelligentAnswer(questionRaw, questionType = "text", options = []
     }
     return needSponsorship;
   }
-  if (/\b(authorized to work|legally authorized|eligible to work|work authorization)\b/i.test(q)) {
+  if (/\b(authorized to work|legally authorized|eligible to work|work authorization|right to work)\b/i.test(q)) {
+    const asksUs = /\b(united states|u\.?s\.?a?|america)\b/i.test(q);
+    const ans = asksUs
+      ? String(settings.workAuthorizationUS || settings.usCitizenship || "No")
+      : String(settings.workAuthorization || "Yes");
     if (options && options.length) {
-      return matchOption("Yes", true) || "Yes";
+      return matchOption(ans, true) || ans;
     }
-    return "Yes";
+    return ans;
   }
   if (/\b(citizen|citizenship)\b/i.test(q)) {
-    const ans = settings.usCitizenship || "Yes";
+    if (/\b(united states|u\.?s\.?a?|american)\b/i.test(q)) {
+      const ans = String(settings.usCitizenship || "No");
+      if (options && options.length) return matchOption(ans, true) || ans;
+      return ans;
+    }
+    if (/\b(india|indian)\b/i.test(q)) {
+      if (options && options.length) return matchOption("Yes", true) || "Yes";
+      return "Yes";
+    }
+    const ans = String(settings.nationality || "Indian");
     if (options && options.length) return matchOption(ans, true) || ans;
     return ans;
   }
@@ -2300,8 +2507,9 @@ function inferIntelligentAnswer(questionRaw, questionType = "text", options = []
     return candidateName;
   }
   if (/\b(gender|sex)\b/i.test(q)) {
-    if (options && options.length) return matchOption("Male") || "Male";
-    return "Male";
+    const gender = String(settings.gender || _CANDIDATE_PROFILE.gender || "Male");
+    if (options && options.length) return matchOption(gender) || gender;
+    return gender;
   }
 
   // P. Referral source / How did you hear
@@ -2329,7 +2537,10 @@ function inferIntelligentAnswer(questionRaw, questionType = "text", options = []
   if (/\b(why (should|do)|describe|summary|cover letter|about yourself|tell us about|project highlight|strengths)\b/i.test(q) || questionType === "textarea") {
     return (
       settings.coverLetter ||
-      "Full Stack Developer with 4 years of experience specializing in React.js, Next.js, TypeScript, Node.js, PostgreSQL, and AWS. Proven track record of optimizing application performance, building robust microservices, and delivering mission-critical web applications for US-based clients."
+      settings.professionalSummary ||
+      settings.linkedinSummary ||
+      _CANDIDATE_PROFILE.professionalSummary ||
+      `Full Stack Developer with ${candidateExp} years of experience specializing in React.js, Next.js, TypeScript, Node.js, PostgreSQL, and AWS. Proven track record of optimizing application performance and delivering web applications for US-based clients.`
     );
   }
 
@@ -2361,6 +2572,7 @@ async function setState(next) {
 }
 
 async function getSettings() {
+  await envCredentialsReady;
   const { cpSettings } = await chrome.storage.local.get("cpSettings");
   const merged = {
     ...DEFAULT_SETTINGS,
@@ -2398,7 +2610,10 @@ async function getSettings() {
     groqApiKey: String(cpSettings?.groqApiKey || (typeof DEFAULT_ENV_CREDENTIALS !== "undefined" && DEFAULT_ENV_CREDENTIALS.groqApiKey) || "").trim(),
     groqModel: String(cpSettings?.groqModel || "llama-3.3-70b-versatile").trim(),
     openrouterApiKey: String(cpSettings?.openrouterApiKey || (typeof DEFAULT_ENV_CREDENTIALS !== "undefined" && DEFAULT_ENV_CREDENTIALS.openrouterApiKey) || "").trim(),
-    openrouterModel: String(cpSettings?.openrouterModel || "google/gemini-2.0-flash-exp:free").trim(),
+    openrouterModel: (() => {
+      const m = String(cpSettings?.openrouterModel || "nvidia/nemotron-3.5-lightning:free").trim();
+      return DEAD_OPENROUTER_MODELS.includes(m) ? "nvidia/nemotron-3.5-lightning:free" : m;
+    })(),
     ollamaEndpoint: String(cpSettings?.ollamaEndpoint || (typeof DEFAULT_ENV_CREDENTIALS !== "undefined" && DEFAULT_ENV_CREDENTIALS.ollamaEndpoint) || "http://localhost:11434").trim(),
     ollamaModel: String(cpSettings?.ollamaModel || "llama3").trim(),
     customAiEndpoint: String(cpSettings?.customAiEndpoint || (typeof DEFAULT_ENV_CREDENTIALS !== "undefined" && DEFAULT_ENV_CREDENTIALS.customAiEndpoint) || "").trim(),
@@ -2407,45 +2622,89 @@ async function getSettings() {
     autoMessageJobConnections: cpSettings?.autoMessageJobConnections !== undefined ? Boolean(cpSettings.autoMessageJobConnections) : false,
     maxConnectionMessagesPerRun: Math.max(1, Number(cpSettings?.maxConnectionMessagesPerRun ?? 10)),
     connectionMessageCooldownDays: Math.max(1, Number(cpSettings?.connectionMessageCooldownDays ?? 30)),
-    coldMessageConnectionTemplate: String(cpSettings?.coldMessageConnectionTemplate ?? DEFAULT_SETTINGS.coldMessageConnectionTemplate)
-      .replace(/3\.7\s*years/gi, "3 years")
-      .replace(/3\s*years\s*and\s*8\s*months/gi, "3 years")
-      .replace(/3\s*years\s*and\s*7\s*months/gi, "3 years")
-      .trim(),
+    coldMessageConnectionTemplate: String(cpSettings?.coldMessageConnectionTemplate ?? DEFAULT_SETTINGS.coldMessageConnectionTemplate).trim(),
     autoApplyExternalPortals: cpSettings?.autoApplyExternalPortals !== undefined ? Boolean(cpSettings.autoApplyExternalPortals) : true,
     autoSubmitExternal: Boolean(cpSettings?.autoSubmitExternal)
   };
 
-  // Ensure candidate profile fields populate from single source of truth (_CANDIDATE_PROFILE)
-  if (!merged.fullName && _CANDIDATE_PROFILE.fullName) merged.fullName = _CANDIDATE_PROFILE.fullName;
-  if (!merged.firstName && _CANDIDATE_PROFILE.firstName) merged.firstName = _CANDIDATE_PROFILE.firstName;
-  if (!merged.lastName && _CANDIDATE_PROFILE.lastName) merged.lastName = _CANDIDATE_PROFILE.lastName;
-  if (!merged.contactEmail && _CANDIDATE_PROFILE.contactEmail) merged.contactEmail = _CANDIDATE_PROFILE.contactEmail;
-  if (!merged.phoneNumber && _CANDIDATE_PROFILE.phoneNumber) merged.phoneNumber = _CANDIDATE_PROFILE.phoneNumber;
+  // Ensure candidate profile fields strictly populate from single source of truth (_CANDIDATE_PROFILE)
+  const isMockField = (val) => /alex\s*morgan|alex-morgan|example\.com|9876543210/i.test(String(val || ""));
+
+  if (!merged.fullName || isMockField(merged.fullName)) merged.fullName = _CANDIDATE_PROFILE.fullName || "Mohammed Rizwan";
+  if (!merged.firstName || isMockField(merged.firstName)) merged.firstName = _CANDIDATE_PROFILE.firstName || "Mohammed";
+  if (!merged.lastName || isMockField(merged.lastName)) merged.lastName = _CANDIDATE_PROFILE.lastName || "Rizwan";
+  if (!merged.contactEmail || isMockField(merged.contactEmail)) merged.contactEmail = _CANDIDATE_PROFILE.contactEmail || "mohammedrizwan6477@gmail.com";
+  if (!merged.phoneNumber || isMockField(merged.phoneNumber) || merged.phoneNumber === "9876543210") merged.phoneNumber = _CANDIDATE_PROFILE.phoneNumber || "9960556477";
   if (!merged.phoneCountryCode) merged.phoneCountryCode = _CANDIDATE_PROFILE.phoneCountryCode || "91";
-  if (!merged.currentCity && _CANDIDATE_PROFILE.currentCity) merged.currentCity = _CANDIDATE_PROFILE.currentCity;
-  if (!merged.stateRegion && _CANDIDATE_PROFILE.stateRegion) merged.stateRegion = _CANDIDATE_PROFILE.stateRegion;
-  if (!merged.country && _CANDIDATE_PROFILE.country) merged.country = _CANDIDATE_PROFILE.country;
-  if (!merged.streetAddress && _CANDIDATE_PROFILE.streetAddress) merged.streetAddress = _CANDIDATE_PROFILE.streetAddress;
-  if (!merged.postalCode && _CANDIDATE_PROFILE.postalCode) merged.postalCode = _CANDIDATE_PROFILE.postalCode;
-  if (!merged.yearsOfExperienceAnswer && (merged.currentExperience === -1 || merged.currentExperience === undefined || merged.currentExperience === null)) {
-    merged.yearsOfExperienceAnswer = _CANDIDATE_PROFILE.yearsOfExperienceAnswer || "3";
-    merged.currentExperience = Number(_CANDIDATE_PROFILE.currentExperience || 3);
+  if (!merged.currentCity || isMockField(merged.currentCity) || /^(maharashtra|karnataka|india)$/i.test(String(merged.currentCity).trim())) {
+    merged.currentCity = _CANDIDATE_PROFILE.currentCity || "Pune";
   }
-  if (!merged.noticePeriodDays) merged.noticePeriodDays = _CANDIDATE_PROFILE.noticePeriodDays || "0";
-  if (!merged.currentCtc) merged.currentCtc = _CANDIDATE_PROFILE.currentCtc || "800000";
-  if (!merged.desiredSalary) merged.desiredSalary = _CANDIDATE_PROFILE.desiredSalary || "800000";
+  if (!merged.stateRegion || isMockField(merged.stateRegion)) merged.stateRegion = _CANDIDATE_PROFILE.stateRegion || "Maharashtra";
+  if (!merged.country || isMockField(merged.country)) merged.country = _CANDIDATE_PROFILE.country || "India";
+  if (!merged.streetAddress || isMockField(merged.streetAddress) || /^(maharashtra(, india)?)$/i.test(String(merged.streetAddress).trim())) {
+    merged.streetAddress = _CANDIDATE_PROFILE.streetAddress || "Pune, Maharashtra, India";
+  }
+  if (!merged.postalCode || isMockField(merged.postalCode)) merged.postalCode = _CANDIDATE_PROFILE.postalCode || "431601";
+  if (!merged.yearsOfExperienceAnswer || isMockField(merged.yearsOfExperienceAnswer) || (merged.currentExperience === -1 || merged.currentExperience === undefined || merged.currentExperience === null)) {
+    merged.yearsOfExperienceAnswer = _CANDIDATE_PROFILE.yearsOfExperienceAnswer || "3.8";
+    merged.currentExperience = Number(_CANDIDATE_PROFILE.currentExperience || 3.8);
+  }
+  if (!merged.noticePeriodDays && merged.noticePeriodDays !== 0) merged.noticePeriodDays = _CANDIDATE_PROFILE.noticePeriodDays || "0";
+  if (!merged.currentCtc || isMockField(merged.currentCtc)) merged.currentCtc = _CANDIDATE_PROFILE.currentCtc || "800000";
+  if (!merged.desiredSalary || isMockField(merged.desiredSalary)) merged.desiredSalary = _CANDIDATE_PROFILE.desiredSalary || "900000";
   if (!merged.searchTerms || !merged.searchTerms.length) merged.searchTerms = ["Full Stack Developer", "Software Engineer", "Frontend Developer", "React Developer", "Next.js Developer", "Node.js Developer"];
   if (!merged.jobTitles || !merged.jobTitles.length) merged.jobTitles = ["Full Stack Developer", "Software Engineer", "Frontend Developer", "React Developer", "Next.js Developer", "Node.js Developer"];
   if (!merged.skills || !merged.skills.length) merged.skills = _CANDIDATE_PROFILE.skills || DEFAULT_SETTINGS.skills || [];
-  if (!merged.resumeText) merged.resumeText = _CANDIDATE_PROFILE.resumeText || DEFAULT_SETTINGS.resumeText || "";
-  if (!merged.educationLevel) merged.educationLevel = _CANDIDATE_PROFILE.educationLevel || "Bachelor's Degree";
+  if (!merged.resumeText || isMockField(merged.resumeText)) merged.resumeText = _CANDIDATE_PROFILE.resumeText || DEFAULT_SETTINGS.resumeText || "";
+  if (!merged.educationLevel || isMockField(merged.educationLevel)) {
+    merged.educationLevel = _CANDIDATE_PROFILE.educationLevel || "Bachelor's Degree";
+  } else if (
+    /^master'?s(\s+degree)?$/i.test(String(merged.educationLevel).trim()) &&
+    _CANDIDATE_PROFILE.didMasters === false
+  ) {
+    // Older builds stored Master's while resume is B.Com + PG Diploma.
+    merged.educationLevel = _CANDIDATE_PROFILE.educationLevel || "Bachelor's Degree";
+  }
+  if (merged.didMasters == null) merged.didMasters = Boolean(_CANDIDATE_PROFILE.didMasters);
+  if (!merged.servingNoticePeriod) {
+    merged.servingNoticePeriod = _CANDIDATE_PROFILE.servingNoticePeriod || (String(merged.noticePeriodDays) === "0" ? "No" : "Yes");
+  } else if (
+    String(merged.noticePeriodDays) === "0" &&
+    /^yes$/i.test(String(merged.servingNoticePeriod)) &&
+    /^no$/i.test(String(_CANDIDATE_PROFILE.servingNoticePeriod || "No"))
+  ) {
+    // Immediate joiners must not keep a stale "serving notice = Yes" from older autofill defaults.
+    merged.servingNoticePeriod = "No";
+  }
+  if (!merged.dateOfBirth) merged.dateOfBirth = _CANDIDATE_PROFILE.dateOfBirth || "1997-06-15";
+  if (!merged.dobDay) merged.dobDay = _CANDIDATE_PROFILE.dobDay || "15";
+  if (!merged.dobMonth) merged.dobMonth = _CANDIDATE_PROFILE.dobMonth || "06";
+  if (!merged.dobYear) merged.dobYear = _CANDIDATE_PROFILE.dobYear || "1997";
+  if (!merged.workAuthorization) merged.workAuthorization = _CANDIDATE_PROFILE.workAuthorization || "Yes";
+  if (!merged.workAuthorizationUS) merged.workAuthorizationUS = _CANDIDATE_PROFILE.workAuthorizationUS || _CANDIDATE_PROFILE.usCitizenship || "No";
+  if (!merged.usCitizenship) {
+    merged.usCitizenship = _CANDIDATE_PROFILE.usCitizenship || "No";
+  } else if (
+    /^yes$/i.test(String(merged.usCitizenship)) &&
+    /^no$/i.test(String(_CANDIDATE_PROFILE.usCitizenship || "No"))
+  ) {
+    // Older DEFAULT_SETTINGS used usCitizenship || "Yes", which poisoned India-based profiles.
+    merged.usCitizenship = "No";
+    merged.workAuthorizationUS = _CANDIDATE_PROFILE.workAuthorizationUS || "No";
+  }
+  if (!merged.nationality) merged.nationality = _CANDIDATE_PROFILE.nationality || "Indian";
+  if (!merged.professionalSummary) merged.professionalSummary = _CANDIDATE_PROFILE.professionalSummary || "";
+  if (!merged.linkedinSummary) merged.linkedinSummary = _CANDIDATE_PROFILE.linkedinSummary || merged.professionalSummary || "";
+  if (!merged.currentJobTitle) merged.currentJobTitle = _CANDIDATE_PROFILE.currentJobTitle || "Full Stack Developer";
   if (!merged.englishProficiency) merged.englishProficiency = _CANDIDATE_PROFILE.englishProficiency || "Professional";
-  if (!merged.linkedinUrl && _CANDIDATE_PROFILE.linkedinUrl) merged.linkedinUrl = _CANDIDATE_PROFILE.linkedinUrl;
-  if (!merged.websiteUrl && _CANDIDATE_PROFILE.websiteUrl) merged.websiteUrl = _CANDIDATE_PROFILE.websiteUrl;
-  if (!merged.githubUrl && _CANDIDATE_PROFILE.githubUrl) merged.githubUrl = _CANDIDATE_PROFILE.githubUrl;
-  if (!merged.resumeUrl) merged.resumeUrl = _CANDIDATE_PROFILE.resumeUrl || "https://example.com/resume.pdf";
-  if (!merged.recentEmployer && _CANDIDATE_PROFILE.recentEmployer) merged.recentEmployer = _CANDIDATE_PROFILE.recentEmployer;
+  if (!merged.linkedinUrl || isMockField(merged.linkedinUrl)) merged.linkedinUrl = _CANDIDATE_PROFILE.linkedinUrl || "https://linkedin.com/in/mohammedrizwan6477";
+  if (!merged.websiteUrl || isMockField(merged.websiteUrl)) merged.websiteUrl = _CANDIDATE_PROFILE.websiteUrl || "https://mrizwan-portfolio-dev.vercel.app";
+  if (!merged.githubUrl || isMockField(merged.githubUrl)) merged.githubUrl = _CANDIDATE_PROFILE.githubUrl || "https://github.com/mohammedrizwan6477";
+  if (!merged.resumeUrl || isMockField(merged.resumeUrl)) merged.resumeUrl = _CANDIDATE_PROFILE.resumeUrl || "https://mrizwan-portfolio-dev.vercel.app";
+  if (!merged.recentEmployer || isMockField(merged.recentEmployer)) merged.recentEmployer = _CANDIDATE_PROFILE.recentEmployer || "Vassu Tech Services Pvt Ltd (Client: Radian Group, USA)";
+  if (isMockField(merged.coldMessageConnectionTemplate)) merged.coldMessageConnectionTemplate = DEFAULT_SETTINGS.coldMessageConnectionTemplate;
+  if (isMockField(merged.emailSubjectTemplate)) merged.emailSubjectTemplate = DEFAULT_SETTINGS.emailSubjectTemplate;
+  if (isMockField(merged.emailMessageTemplate)) merged.emailMessageTemplate = DEFAULT_SETTINGS.emailMessageTemplate;
   if (merged.autoSubmit) {
     merged.pauseBeforeSubmit = false;
   }
@@ -2465,6 +2724,43 @@ async function getSettings() {
       // Keep debug off by default unless the user explicitly enabled it.
       if (cpSettings && typeof cpSettings.debugMode === "undefined") {
         patch.debugMode = false;
+      }
+      // v3 safety: stop silent live submits / auto-email from older unsafe defaults.
+      if (currentVersion < 3) {
+        if (!cpSettings?.liveModeAcknowledged) {
+          patch.dryRun = true;
+          patch.autoSubmit = false;
+          patch.pauseBeforeSubmit = true;
+          patch.liveModeAcknowledged = false;
+        }
+        if (DEAD_OPENROUTER_MODELS.includes(String(merged.openrouterModel || ""))) {
+          patch.openrouterModel = "nvidia/nemotron-3.5-lightning:free";
+        }
+        if (!merged.aiProvider || merged.aiProvider === "openrouter") {
+          const env = typeof DEFAULT_ENV_CREDENTIALS !== "undefined" ? DEFAULT_ENV_CREDENTIALS : {};
+          if (env.groqApiKey || merged.groqApiKey) {
+            patch.aiProvider = "groq";
+            patch.aiModel = merged.groqModel || "llama-3.3-70b-versatile";
+          }
+        }
+      }
+      // v4: correct exact-detail profile defaults poisoned by older hardcoded fillers.
+      if (currentVersion < 4) {
+        if (/^yes$/i.test(String(merged.usCitizenship || "")) && /^no$/i.test(String(_CANDIDATE_PROFILE.usCitizenship || "No"))) {
+          patch.usCitizenship = "No";
+          patch.workAuthorizationUS = _CANDIDATE_PROFILE.workAuthorizationUS || "No";
+        }
+        if (
+          String(merged.noticePeriodDays ?? _CANDIDATE_PROFILE.noticePeriodDays) === "0" &&
+          /^yes$/i.test(String(merged.servingNoticePeriod || ""))
+        ) {
+          patch.servingNoticePeriod = "No";
+          patch.lastWorkingDate = _CANDIDATE_PROFILE.lastWorkingDate || "Immediate";
+        }
+        if (!merged.dateOfBirth) patch.dateOfBirth = _CANDIDATE_PROFILE.dateOfBirth || "1997-06-15";
+        if (!merged.dobDay) patch.dobDay = _CANDIDATE_PROFILE.dobDay || "15";
+        if (!merged.dobMonth) patch.dobMonth = _CANDIDATE_PROFILE.dobMonth || "06";
+        if (!merged.dobYear) patch.dobYear = _CANDIDATE_PROFILE.dobYear || "1997";
       }
     }
     if (Object.keys(patch).length > 0) {
@@ -3113,13 +3409,13 @@ async function saveSettings(incoming = {}) {
     groqApiKey: String(incoming?.groqApiKey ?? current.groqApiKey ?? "").trim(),
     groqModel: String(incoming?.groqModel ?? current.groqModel ?? "llama-3.3-70b-versatile").trim(),
     openrouterApiKey: String(incoming?.openrouterApiKey ?? current.openrouterApiKey ?? "").trim(),
-    openrouterModel: String(incoming?.openrouterModel ?? current.openrouterModel ?? "google/gemini-2.0-flash-exp:free").trim(),
+    openrouterModel: String(incoming?.openrouterModel ?? current.openrouterModel ?? "nvidia/nemotron-3.5-lightning:free").trim(),
     ollamaEndpoint: String(incoming?.ollamaEndpoint ?? current.ollamaEndpoint ?? "http://localhost:11434").trim(),
     ollamaModel: String(incoming?.ollamaModel ?? current.ollamaModel ?? "llama3").trim(),
     customAiEndpoint: String(incoming?.customAiEndpoint ?? current.customAiEndpoint ?? "").trim(),
     customAiApiKey: String(incoming?.customAiApiKey ?? current.customAiApiKey ?? "").trim(),
     customAiModel: String(incoming?.customAiModel ?? current.customAiModel ?? "").trim(),
-    resumeUrl: String(incoming?.resumeUrl ?? current.resumeUrl ?? "https://example.com/resume.pdf").trim()
+    resumeUrl: String(incoming?.resumeUrl ?? current.resumeUrl ?? "https://mrizwan-portfolio-dev.vercel.app").trim()
   };
   if (merged.autoSubmit) {
     merged.pauseBeforeSubmit = false;
@@ -3127,15 +3423,23 @@ async function saveSettings(incoming = {}) {
   await chrome.storage.local.set({ cpSettings: merged });
 
   // Sync cold email templates to emailSettings so LinkedIn-to-Gmail and popups stay in sync
-  if (incoming?.emailSubjectTemplate || incoming?.emailMessageTemplate || incoming?.emailAutoSend !== undefined || incoming?.emailAutoClose !== undefined) {
+  if (incoming?.emailSubjectTemplate || incoming?.emailMessageTemplate || incoming?.emailAutoSend !== undefined || incoming?.autoSendEmail !== undefined || incoming?.emailClient || incoming?.emailKeywords || incoming?.skills) {
     const data = await chrome.storage.local.get("emailSettings");
     const existingEmail = data.emailSettings || DEFAULT_EMAIL_SETTINGS;
+    const targetKw = (Array.isArray(incoming.emailKeywords) && incoming.emailKeywords.length)
+      ? incoming.emailKeywords
+      : (Array.isArray(incoming.skills) && incoming.skills.length ? incoming.skills : existingEmail.targetKeywords);
+
     const nextEmail = {
       ...existingEmail,
       ...(incoming.emailSubjectTemplate ? { subjectTemplate: String(incoming.emailSubjectTemplate).trim() } : {}),
       ...(incoming.emailMessageTemplate ? { messageTemplate: String(incoming.emailMessageTemplate).trim() } : {}),
       ...(incoming.emailAutoSend !== undefined ? { autoSendEmail: Boolean(incoming.emailAutoSend) } : {}),
-      ...(incoming.emailAutoClose !== undefined ? { autoCloseTab: Boolean(incoming.emailAutoClose) } : {})
+      ...(incoming.autoSendEmail !== undefined ? { autoSendEmail: Boolean(incoming.autoSendEmail) } : {}),
+      ...(incoming.emailAutoClose !== undefined ? { autoCloseTab: Boolean(incoming.emailAutoClose) } : {}),
+      ...(incoming.autoCloseTab !== undefined ? { autoCloseTab: Boolean(incoming.autoCloseTab) } : {}),
+      ...(incoming.emailClient ? { emailClient: String(incoming.emailClient) } : {}),
+      targetKeywords: targetKw
     };
     await chrome.storage.local.set({ emailSettings: nextEmail });
   }
@@ -3157,13 +3461,13 @@ const DEFAULT_WA_SETTINGS = {
     'developer', 'fresher', 'electrical', 'field engineer'
   ],
   messageTemplate: '', // written in the dashboard (Auto Apply > Messages)
-  autoSendWhatsApp: true,
-  autoCloseTab: true,
+  autoSendWhatsApp: false,
+  autoCloseTab: false,
   autoLikePosts: true,
   showAlreadyContacted: true,
   filterJobSeekers: true,
   ignoreKeywords: [...DEFAULT_SKIP_KEYWORDS], // posts that mention any of these are skipped
-  matchAllHiringPosts: true,
+  matchAllHiringPosts: false,
   removeSentPostFromFeed: false,
   hideNonWhatsAppPosts: false,
   autoScroll: true,
@@ -3171,53 +3475,54 @@ const DEFAULT_WA_SETTINGS = {
   delayBetweenMessages: 4
 };
 
-const BUILTIN_DEFAULT_EMAIL_SUBJECT = "Application for {job_title} - Alex Morgan (Full Stack Developer | 3 Yrs Exp)";
+const BUILTIN_DEFAULT_EMAIL_SUBJECT = "Application for {job_title} - Mohammed Rizwan (Full Stack Developer | 3 Years 8 Months Exp)";
 const BUILTIN_DEFAULT_EMAIL_BODY = `Hi {name},
 
-I found your email on LinkedIn via the job post and wanted to reach out to you directly.
+I found your email on LinkedIn via your hiring post regarding the {job_title} role at {company} and wanted to reach out to you directly.
 
-I'm Alex Morgan, a Full Stack Developer with 3 years of experience in PostgreSQL, MongoDB, Express.js, React.js, and Node.js, and I have a strong interest in AI engineering.
+I'm Mohammed Rizwan, a Full Stack Developer with 3 years 8 months of experience in React.js, Next.js, TypeScript, Node.js, Express.js, GraphQL, REST APIs, and PostgreSQL.
 
-I'm actively looking for a new role and would love to be considered for any {job_role_openings} openings on your team. My resume is attached, and my portfolio is linked below.
+I'm actively looking for a new role and would love to be considered for open {job_title} positions on your team. My verified work samples and credentials:
 
-Could we have a quick chat this week? I'd really appreciate the opportunity.
+• Portfolio: https://mrizwan-portfolio-dev.vercel.app
+• GitHub: https://github.com/mohammedrizwan6477
+• LinkedIn: https://linkedin.com/in/mohammedrizwan6477
 
-Portfolio: https://alex-morgan.example.com
-Resume: https://example.com/resume.pdf
-GitHub: https://github.com/alex-morgan
-LinkedIn: https://www.linkedin.com/in/alex-morgan/
+Could we schedule a quick 10-minute chat this week? I'd really appreciate the opportunity.
 
 Thanks & Regards,
-Alex Morgan | +91 9876543210
-Full Stack Developer | alex.morgan@example.com
-____________________________________________________________
-https://www.linkedin.com/in/alex-morgan/`;
+Mohammed Rizwan | +91 9960556477
+Full Stack Developer | mohammedrizwan6477@gmail.com`;
 
 const DEFAULT_EMAIL_SETTINGS = {
   targetKeywords: [
     'react',
     'next.js',
-    'node',
-    'frontend',
-    'full stack',
-    'software engineer',
-    'developer',
-    'javascript',
+    'node.js',
     'typescript',
+    'javascript',
     'python',
-    'web developer'
+    'fastapi',
+    'express.js',
+    'postgresql',
+    'mongodb',
+    'graphql',
+    'rest api',
+    'tailwind',
+    'docker',
+    'aws'
   ],
   subjectTemplate: BUILTIN_DEFAULT_EMAIL_SUBJECT,
   messageTemplate: BUILTIN_DEFAULT_EMAIL_BODY,
   emailClient: 'gmail_web', // 'gmail_web' or 'mailto'
   emailAiEnabled: true,
-  autoSendEmail: true,
-  autoCloseTab: true,
+  autoSendEmail: false,
+  autoCloseTab: false,
   autoLikePosts: false,
   showAlreadyContacted: true,
   filterJobSeekers: true,
   ignoreKeywords: [...DEFAULT_SKIP_KEYWORDS], // posts that mention any of these are skipped
-  matchAllHiringPosts: true,
+  matchAllHiringPosts: false,
   removeSentPostFromFeed: false,
   hideNonEmailPosts: false,
   autoScroll: true,
@@ -3426,10 +3731,10 @@ async function handleDispatchWhatsApp(lead, sender) {
   if (!text.trim()) {
     throw new Error("Write your WhatsApp message in your dashboard first (Auto Apply > Messages).");
   }
-  const candName = userSettings.fullName || _CANDIDATE_PROFILE.fullName || "Alex Morgan";
-  const candPortfolio = userSettings.websiteUrl || _CANDIDATE_PROFILE.websiteUrl || "https://alex-morgan.example.com";
-  const candResume = userSettings.resumeUrl || _CANDIDATE_PROFILE.resumeUrl || _CANDIDATE_PROFILE.resumePdfUrl || "https://example.com/resume.pdf";
-  const candLinkedin = userSettings.linkedinUrl || _CANDIDATE_PROFILE.linkedinUrl || "https://www.linkedin.com/in/alex-morgan/";
+  const candName = userSettings.fullName || _CANDIDATE_PROFILE.fullName || "Mohammed Rizwan";
+  const candPortfolio = userSettings.websiteUrl || _CANDIDATE_PROFILE.websiteUrl || "https://mrizwan-portfolio-dev.vercel.app";
+  const candResume = userSettings.resumeUrl || _CANDIDATE_PROFILE.resumeUrl || _CANDIDATE_PROFILE.resumePdfUrl || "https://mrizwan-portfolio-dev.vercel.app";
+  const candLinkedin = userSettings.linkedinUrl || _CANDIDATE_PROFILE.linkedinUrl || "https://linkedin.com/in/mohammedrizwan6477";
 
   text = text
     .replace(/{name}|{recruiterName}|{firstName}/gi, lead.recruiterName || 'Hiring Manager')
@@ -3699,7 +4004,7 @@ async function generateColdEmailWithAi({ lead, userSettings, settings }) {
       mdl = userSettings.groqModel || settings.groqModel || "llama-3.3-70b-versatile";
     } else if (prov === "openrouter") {
       key = userSettings.openrouterApiKey || settings.openrouterApiKey || envFallback.openrouterApiKey || userSettings.aiApiKey || settings.aiApiKey || "";
-      mdl = userSettings.openrouterModel || settings.openrouterModel || "google/gemini-2.0-flash-exp:free";
+      mdl = userSettings.openrouterModel || settings.openrouterModel || "nvidia/nemotron-3.5-lightning:free";
     } else if (prov === "ollama") {
       key = "";
       mdl = userSettings.ollamaModel || settings.ollamaModel || "llama3";
@@ -3727,19 +4032,22 @@ async function generateColdEmailWithAi({ lead, userSettings, settings }) {
     }
   }
 
-  const candName = userSettings.fullName || settings.fullName || _CANDIDATE_PROFILE.fullName || 'Alex Morgan';
-  const candEmail = userSettings.contactEmail || settings.contactEmail || _CANDIDATE_PROFILE.contactEmail || 'alex.morgan@example.com';
-  const candPhone = userSettings.phoneNumber || settings.phoneNumber || _CANDIDATE_PROFILE.phoneNumber || '9876543210';
-  const candCode = userSettings.phoneCountryCode || settings.phoneCountryCode || _CANDIDATE_PROFILE.phoneCountryCode || '91';
-  const candTitle = userSettings.currentJobTitle || settings.currentJobTitle || _CANDIDATE_PROFILE.currentJobTitle || 'Full Stack Developer';
-  const candExpPhrase = '3 years of experience';
-  const candExpYears = '3';
-  const candSkills = userSettings.coreSkillsSummary || _CANDIDATE_PROFILE.coreSkillsSummary || 'PostgreSQL, MongoDB, Express.js, React.js, and Node.js';
-  const candInterest = userSettings.careerInterest || _CANDIDATE_PROFILE.careerInterest || 'AI engineering';
-  const candPortfolio = userSettings.websiteUrl || settings.websiteUrl || _CANDIDATE_PROFILE.websiteUrl || 'https://alex-morgan.example.com';
-  const candResume = userSettings.resumeUrl || settings.resumeUrl || _CANDIDATE_PROFILE.resumeUrl || _CANDIDATE_PROFILE.resumePdfUrl || 'https://example.com/resume.pdf';
-  const candGithub = userSettings.githubUrl || settings.githubUrl || _CANDIDATE_PROFILE.githubUrl || 'https://github.com/alex-morgan';
-  const candLinkedin = userSettings.linkedinUrl || settings.linkedinUrl || _CANDIDATE_PROFILE.linkedinUrl || 'https://www.linkedin.com/in/alex-morgan/';
+  const isMockStr = (val) => /alex\s*morgan|alex-morgan|example\.com|9876543210/i.test(String(val || ""));
+
+  let candName = (!isMockStr(userSettings.fullName) && userSettings.fullName) || (!isMockStr(settings.fullName) && settings.fullName) || _CANDIDATE_PROFILE.fullName || 'Mohammed Rizwan';
+  let candEmail = (!isMockStr(userSettings.contactEmail) && userSettings.contactEmail) || (!isMockStr(settings.contactEmail) && settings.contactEmail) || _CANDIDATE_PROFILE.contactEmail || 'mohammedrizwan6477@gmail.com';
+  let candPhone = (!isMockStr(userSettings.phoneNumber) && userSettings.phoneNumber) || (!isMockStr(settings.phoneNumber) && settings.phoneNumber) || _CANDIDATE_PROFILE.phoneNumber || '9960556477';
+  if (candPhone === "9876543210" || isMockStr(candPhone)) candPhone = "9960556477";
+  let candCode = userSettings.phoneCountryCode || settings.phoneCountryCode || _CANDIDATE_PROFILE.phoneCountryCode || '91';
+  let candTitle = (!isMockStr(userSettings.currentJobTitle) && userSettings.currentJobTitle) || (!isMockStr(settings.currentJobTitle) && settings.currentJobTitle) || _CANDIDATE_PROFILE.currentJobTitle || 'Full Stack Developer';
+  const candExpPhrase = '3 years 8 months of experience';
+  const candExpYears = '3 Years 8 Months';
+  let candSkills = (!isMockStr(userSettings.coreSkillsSummary) && userSettings.coreSkillsSummary) || _CANDIDATE_PROFILE.coreSkillsSummary || 'React.js, Next.js, TypeScript, Node.js, GraphQL, REST APIs, and PostgreSQL';
+  let candInterest = (!isMockStr(userSettings.careerInterest) && userSettings.careerInterest) || _CANDIDATE_PROFILE.careerInterest || 'Full Stack and AI Engineering';
+  let candPortfolio = (!isMockStr(userSettings.websiteUrl) && userSettings.websiteUrl) || (!isMockStr(settings.websiteUrl) && settings.websiteUrl) || _CANDIDATE_PROFILE.websiteUrl || 'https://mrizwan-portfolio-dev.vercel.app';
+  let candResume = (!isMockStr(userSettings.resumeUrl) && userSettings.resumeUrl) || (!isMockStr(settings.resumeUrl) && settings.resumeUrl) || _CANDIDATE_PROFILE.resumeUrl || _CANDIDATE_PROFILE.resumePdfUrl || 'https://mrizwan-portfolio-dev.vercel.app';
+  let candGithub = (!isMockStr(userSettings.githubUrl) && userSettings.githubUrl) || (!isMockStr(settings.githubUrl) && settings.githubUrl) || _CANDIDATE_PROFILE.githubUrl || 'https://github.com/mohammedrizwan6477';
+  let candLinkedin = (!isMockStr(userSettings.linkedinUrl) && userSettings.linkedinUrl) || (!isMockStr(settings.linkedinUrl) && settings.linkedinUrl) || _CANDIDATE_PROFILE.linkedinUrl || 'https://linkedin.com/in/mohammedrizwan6477';
 
   const recipientInfo = resolveRecipientGreeting(lead);
   const targetJobTitle = resolveJobTitle(lead);
@@ -4984,11 +5292,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             settings
           });
           if (aiAnswer) {
+            const used = lastAiProviderUsed?.provider || settings.aiProvider || "model";
             sendResponse({
               ok: true,
               answer: aiAnswer,
               alternatives: [aiAnswer],
-              source: `ai_${settings.aiProvider || "model"}`
+              source: `ai_${used}`,
+              provider: used,
+              model: lastAiProviderUsed?.model || null
             });
             return;
           }
@@ -5058,24 +5369,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const settings = { ...(await getSettings()), ...incoming };
       try {
         const start = Date.now();
+        // Test only the requested provider — do not silently succeed via another vendor.
         const testAnswer = await resolveAiQuestionAnswer({
           question: "How many years of experience do you have with React.js?",
           questionType: "number",
           options: ["1 year", "2 years", "3 years", "4+ years"],
-          settings
+          settings,
+          strictProvider: true
         });
         const elapsedMs = Date.now() - start;
-        const effectiveProvider = settings.aiProvider || "groq";
-        let effectiveModel = settings.aiModel;
-        if (!effectiveModel) {
-          if (effectiveProvider === "groq") effectiveModel = "llama-3.3-70b-versatile";
-          else if (effectiveProvider === "gemini") effectiveModel = "gemini-flash-latest";
-          else if (effectiveProvider === "chatgpt") effectiveModel = "gpt-4o-mini";
-          else if (effectiveProvider === "deepseek") effectiveModel = "deepseek-chat";
-          else if (effectiveProvider === "openrouter") effectiveModel = "google/gemini-2.0-flash-exp:free";
-          else if (effectiveProvider === "ollama") effectiveModel = "llama3";
-          else effectiveModel = "default";
-        }
+        const effectiveProvider = lastAiProviderUsed?.provider || settings.aiProvider || "groq";
+        const effectiveModel = lastAiProviderUsed?.model || getAiProviderCredentials(effectiveProvider, settings, typeof DEFAULT_ENV_CREDENTIALS !== "undefined" ? DEFAULT_ENV_CREDENTIALS : {}).model;
         sendResponse({
           ok: true,
           answer: testAnswer,
@@ -5085,6 +5389,103 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         });
       } catch (err) {
         sendResponse({ ok: false, error: err?.message || String(err) });
+      }
+      return;
+    }
+
+    if (message.type === "CP_AI_PARSE_RESUME") {
+      const resumeText = String(message.resumeText || "").trim();
+      if (!resumeText) {
+        sendResponse({ ok: false, error: "Empty resume text" });
+        return;
+      }
+      const settings = await getSettings();
+      const envFallback = typeof DEFAULT_ENV_CREDENTIALS !== "undefined" ? DEFAULT_ENV_CREDENTIALS : {};
+      const primaryProvider = settings.aiProvider || envFallback.aiProvider || "openrouter";
+
+      const systemPrompt = `You are an expert AI resume scanner and candidate profiler.
+Parse the resume text provided by the candidate and extract all factual details into a valid, strict JSON object.
+Do NOT fabricate any data; only extract information explicitly stated or reasonably inferred from the resume.
+
+You MUST return a JSON object with EXACTLY these keys:
+{
+  "fullName": string,
+  "firstName": string,
+  "lastName": string,
+  "contactEmail": string,
+  "phoneNumber": string,
+  "phoneCountryCode": string,
+  "currentCity": string,
+  "stateRegion": string,
+  "country": string,
+  "postalCode": string,
+  "currentJobTitle": string,
+  "recentEmployer": string,
+  "currentExperience": number,
+  "yearsOfExperienceAnswer": string,
+  "minExperienceAllowed": number,
+  "maxExperienceAllowed": number,
+  "skills": string[],
+  "educationLevel": string,
+  "professionalSummary": string,
+  "linkedinUrl": string,
+  "githubUrl": string,
+  "websiteUrl": string,
+  "resumeUrl": string,
+  "currentCtc": string,
+  "desiredSalary": string,
+  "noticePeriodDays": string,
+  "lastWorkingDate": string,
+  "englishProficiency": string
+}
+
+Output ONLY the JSON object. Do NOT wrap in markdown code blocks or backticks.`;
+
+      const userPrompt = `Resume text to scan and extract:\n\n${resumeText.slice(0, 15000)}\n\nExtract and return JSON object:`;
+
+      const providersToTry = [primaryProvider];
+      for (const candidateProv of ["openrouter", "groq", "gemini", "chatgpt", "deepseek", "ollama"]) {
+        if (!providersToTry.includes(candidateProv)) {
+          const creds = getAiProviderCredentials(candidateProv, settings, envFallback);
+          if (creds.apiKey || candidateProv === "ollama") providersToTry.push(candidateProv);
+        }
+      }
+
+      let parsedJson = null;
+      let lastErr = null;
+
+      for (const prov of providersToTry) {
+        try {
+          const creds = getAiProviderCredentials(prov, settings, envFallback);
+          if (!creds.apiKey && prov !== "ollama") continue;
+          const raw = await callAiModel({
+            provider: prov,
+            apiKey: creds.apiKey,
+            model: creds.model,
+            customEndpoint: prov === "ollama" ? settings.ollamaEndpoint : settings.customAiEndpoint,
+            systemPrompt,
+            userPrompt
+          });
+          if (raw) {
+            let cleanRaw = String(raw).trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+            const firstBrace = cleanRaw.indexOf("{");
+            const lastBrace = cleanRaw.lastIndexOf("}");
+            if (firstBrace >= 0 && lastBrace > firstBrace) {
+              cleanRaw = cleanRaw.slice(firstBrace, lastBrace + 1);
+            }
+            parsedJson = JSON.parse(cleanRaw);
+            if (parsedJson && typeof parsedJson === "object") break;
+          }
+        } catch (e) {
+          lastErr = e;
+          console.warn(`[CP] AI resume parser failed on ${prov}:`, e?.message || e);
+        }
+      }
+
+      if (parsedJson && typeof parsedJson === "object") {
+        sendResponse({ ok: true, profile: parsedJson });
+      } else {
+        sendResponse({ ok: false, error: lastErr?.message || "AI parsing returned invalid format" });
       }
       return;
     }

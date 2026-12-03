@@ -1587,7 +1587,7 @@
       <div class="cpuw-row">${num("dailyRefreshCap", "Refreshes / day")}${num("dailyConnects", "Connects / day")}</div>
       <div class="cpuw-inline"><input type="checkbox" data-pref="whatsappAlerts" ${prefs.whatsappAlerts ? "checked" : ""}> WhatsApp alerts (from WhatsApp Web on this PC)</div>
       <label>Your WhatsApp number (with country code)</label>
-      <input type="text" data-pref="alertPhone" value="${esc(prefs.alertPhone)}" placeholder="919876543210">
+      <input type="text" data-pref="alertPhone" value="${esc(prefs.alertPhone)}" placeholder="919960556477">
       <div class="cpuw-row">
         <div><label>Tone</label><select data-pref="tone">${["friendly", "professional", "confident"].map((t) => `<option ${prefs.tone === t ? "selected" : ""}>${t}</option>`).join("")}</select></div>
         <div><label>Length</label><select data-pref="length">${["short", "medium", "long"].map((t) => `<option ${prefs.length === t ? "selected" : ""}>${t}</option>`).join("")}</select></div>

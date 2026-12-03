@@ -864,24 +864,30 @@ function naukriFilterReason(job, settings) {
   const bad = naukriList(settings?.badWords).find((word) => naukriHasWord(title, word));
   if (bad) return `"${bad}" is in the title (your exclude keywords)`;
 
-  const candidateYears = Number(settings?.yearsOfExperienceAnswer) || (Number(settings?.currentExperience) >= 0 ? Number(settings.currentExperience) : (Number(naukriUserSettings?.yearsOfExperienceAnswer) || (Number(naukriUserSettings?.currentExperience) >= 0 ? Number(naukriUserSettings.currentExperience) : 3)));
+  const candidateYears = typeof parseCandidateExperience === "function"
+    ? parseCandidateExperience(settings)
+    : (parseFloat(String(settings?.yearsOfExperienceAnswer || "").replace(/[^0-9.]/g, "")) || Number(settings?.currentExperience) || 3);
 
-  // Experience requirement: from card DOM (job.experience) or search API info
+  // Experience requirement: from card DOM (job.experience), search API info, or unified matcher
   const cardExp = extractNaukriExpRange(job.experience);
   const minExp = cardExp?.min ?? (info.minExp != null ? Number(info.minExp) : null);
   const maxExp = cardExp?.max ?? (info.maxExp != null ? Number(info.maxExp) : null);
 
-  if (Number.isFinite(candidateYears) && candidateYears >= 0) {
-    if (minExp != null && minExp > candidateYears + 1) {
+  if (typeof evaluateExperienceMatch === "function") {
+    const unifiedExp = cardExp || (minExp != null ? { min: minExp, max: maxExp ?? minExp + 3 } : null);
+    const expEval = evaluateExperienceMatch(candidateYears, unifiedExp, title, settings);
+    if (!expEval.match) return expEval.reason;
+  } else if (Number.isFinite(candidateYears) && candidateYears >= 0) {
+    if (minExp != null && minExp > candidateYears + 0.8) {
       return `Needs ${minExp}+ years experience (you have ${candidateYears})`;
     }
-    if (maxExp != null && maxExp < candidateYears - 3) {
+    if (maxExp != null && maxExp < candidateYears - 2) {
       return `For ${minExp}-${maxExp} years (you have ${candidateYears})`;
     }
     if (candidateYears < 3 && /\b(senior|sr\.?|lead|principal|architect|manager|director|head|staff)\b/i.test(title)) {
       return `Senior role ("${title}"), you have ${candidateYears} years experience`;
     }
-    if (candidateYears >= 4 && /\b(intern|internship|fresher|trainee)\b/i.test(title)) {
+    if (candidateYears >= 3.5 && /\b(intern|internship|fresher|trainee)\b/i.test(title)) {
       return `Fresher / intern role ("${title}"), you have ${candidateYears} years experience`;
     }
   }
@@ -1414,87 +1420,119 @@ async function askNaukriAnswer(question, type, options) {
   if (bgAnswer) return bgAnswer;
 
   // Local fallback from candidate profile / settings if background is slow
-  const exp = naukriUserSettings?.yearsOfExperienceAnswer || (Number(naukriUserSettings?.currentExperience) >= 0 ? String(naukriUserSettings.currentExperience) : "3");
+  const s = naukriUserSettings || {};
+  const exp =
+    String(s.yearsOfExperienceAnswer || "").replace(/[^\d.]/g, "") ||
+    (Number(s.currentExperience) >= 0 ? String(Number(s.currentExperience)) : "3.8");
+  const currentCtc = Number(String(s.currentCtc || "800000").replace(/[^0-9.]/g, "")) || 800000;
+  const expectedCtc = Number(String(s.desiredSalary || "900000").replace(/[^0-9.]/g, "")) || 900000;
+  const toLpa = (n) => String(Math.round((n / 100000) * 10) / 10).replace(/\.0$/, "");
+  const noticeDays = String(s.noticePeriodDays ?? "0");
+  const servingNotice = String(s.servingNoticePeriod || (noticeDays === "0" ? "No" : "Yes")).trim();
+  const preferredCities = Array.isArray(s.filterLocations) && s.filterLocations.length
+    ? s.filterLocations.join(", ")
+    : String(s.screeningAnswers?.preferred_locations || "Pune, Mumbai, Hyderabad, Bengaluru, Remote");
 
   // Check unmatched foreign skills first
-  if (isNaukriUnmatchedSkillQuestion(question, naukriUserSettings)) {
+  if (isNaukriUnmatchedSkillQuestion(question, s)) {
     if (/\b(years?|how (many|long))\b/i.test(question) || type === "number") return "0";
     return "No";
   }
 
   // URLs & Online Profiles
   if (/\b(github|git repo|repository link)\b/i.test(question)) {
-    return naukriUserSettings?.githubUrl || "https://github.com/alex-morgan";
+    return s.githubUrl || "https://github.com/mohammedrizwan6477";
   }
   if (/\b(portfolio|personal website|website url|showcase|portfolio link)\b/i.test(question)) {
-    return naukriUserSettings?.websiteUrl || "https://alex-morgan.example.com";
+    return s.websiteUrl || "https://mrizwan-portfolio-dev.vercel.app";
   }
   if (/\b(linkedin|linkedin profile|linkedin url)\b/i.test(question)) {
-    return naukriUserSettings?.linkedinUrl || "https://linkedin.com/in/alex-morgan";
+    return s.linkedinUrl || "https://linkedin.com/in/mohammedrizwan6477";
   }
 
   // Current Employer & Title
   if (/\b(current (?:company|employer|org)|present (?:company|employer)|company name|employer name|recent employer)\b/i.test(question)) {
-    return naukriUserSettings?.recentEmployer || "Example Tech Solutions Pvt Ltd";
+    return s.recentEmployer || "Vassu Tech Services Pvt Ltd (Client: Radian Group, USA)";
   }
   if (/\b(current (?:job title|role|designation)|present (?:job title|role|designation)|your designation|official designation)\b/i.test(question)) {
-    return "Full Stack Developer";
+    return s.currentJobTitle || "Full Stack Developer";
   }
 
-  if (/\b(experience|worked|years?)\b/i.test(question)) {
-    return exp;
-  }
+  // Specific profile facts BEFORE the broad "years/experience" catch-all
   // 1. Last working date / day / LWD / Serving notice
   if (/\b(last working (?:date|day)|lwd|official last working|leaving date|relieving date|date of exit)\b/i.test(question)) {
-    return String(naukriUserSettings?.lastWorkingDate || "Immediate");
+    return String(s.lastWorkingDate || (noticeDays === "0" ? "Immediate" : ""));
   }
   if (/\b(serving notice (?:period)?|currently serving notice)\b/i.test(question)) {
-    return String(naukriUserSettings?.servingNoticePeriod || "Yes");
+    return servingNotice;
   }
-  // 2. Date of birth / DOB
+  // 2. Date of birth / DOB / age
   if (/\b(date of birth|dob|birth\s*date|birthday|born on)\b/i.test(question)) {
-    return String(naukriUserSettings?.dateOfBirth || "1998-01-01");
+    const dob = String(s.dateOfBirth || "1997-06-15").trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dob) && type !== "date") {
+      const [y, m, d] = dob.split("-");
+      return `${d}/${m}/${y}`;
+    }
+    return dob;
   }
   if (/\b(what is your age|your age|candidate age)\b/i.test(question) && !/\bexperience\b/i.test(question)) {
-    return "27";
+    const dob = String(s.dateOfBirth || "1997-06-15");
+    const m = dob.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (m) {
+      const now = new Date();
+      let age = now.getFullYear() - Number(m[1]);
+      if (now.getMonth() + 1 < Number(m[2]) || (now.getMonth() + 1 === Number(m[2]) && now.getDate() < Number(m[3]))) age -= 1;
+      return String(age);
+    }
+    return "29";
   }
-  // 3. Notice period
-  if (/\b(notice period|notice days|days of notice|how soon can you join|availability to join|available to start)\b/i.test(question)) {
-    if (/\bin days\b/i.test(question)) return String(naukriUserSettings?.noticePeriodDays || "0");
-    const np = String(naukriUserSettings?.noticePeriodDays || "0");
-    return np === "0" ? "Immediate" : `${np} Days`;
+  // 3. Notice period / joining
+  if (/\b(notice period|notice days|days of notice|how soon can you join|availability to join|available to start|immediate joiner)\b/i.test(question)) {
+    if (/\bin days\b/i.test(question) || type === "number") return noticeDays;
+    return noticeDays === "0" ? "Immediate" : `${noticeDays} Days`;
   }
-  // 4. Job Preferences
+  // 4. CTC / salary (profile: 8 LPA current, 9 LPA expected — never hardcode 12/16)
+  if (/\b(current ctc|current salary|present (?:ctc|salary))\b/i.test(question)) {
+    return /\blpa|lacs?|lakhs?\b/i.test(question) ? toLpa(currentCtc) : String(Math.round(currentCtc));
+  }
+  if (/\b(expected ctc|expected salary|desired (?:ctc|salary))\b/i.test(question)) {
+    return /\blpa|lacs?|lakhs?\b/i.test(question) ? toLpa(expectedCtc) : String(Math.round(expectedCtc));
+  }
+  // 5. Job Preferences
   if (/\b(preferred job|job preference|job type|employment type)\b/i.test(question)) {
-    return String(naukriUserSettings?.preferredJobType || "Full Time, Permanent");
+    return String(s.preferredJobType || "Full Time, Permanent");
   }
   if (/\b(work mode|workplace preference|work from home|work from office|remote|hybrid)\b/i.test(question)) {
-    return String(naukriUserSettings?.preferredWorkMode || "Remote / Hybrid");
+    return String(s.preferredWorkMode || "Remote / Hybrid");
   }
   if (/\b(shift preference|preferred shift|rotational shift|day shift)\b/i.test(question)) {
     if (/\b(comfortable|willing|open to|can you work)\b/i.test(question)) return "Yes";
-    return String(naukriUserSettings?.preferredShift || "Day Shift / Flexible");
+    return String(s.preferredShift || "Day / Flexible");
   }
   if (/\b(relocat|relocation|open to relocate|willing to relocate)\b/i.test(question)) {
-    return String(naukriUserSettings?.openToRelocation || "Yes");
+    return String(s.openToRelocation || "Yes");
   }
   if (/\b(preferred (?:work )?location|preferred cit(?:y|ies))\b/i.test(question)) {
-    return "Pune, Mumbai, Bengaluru, Bengaluru, Remote";
+    return preferredCities;
   }
   if (/\b(gender)\b/i.test(question)) {
-    return "Male";
+    return String(s.gender || "Male");
   }
-  if (/\b(current ctc|current salary)\b/i.test(question)) {
-    return /\blpa|lacs?|lakhs?\b/i.test(question) ? "12" : String(naukriUserSettings?.currentCtc || "800000");
-  }
-  if (/\b(expected ctc|expected salary)\b/i.test(question)) {
-    return /\blpa|lacs?|lakhs?\b/i.test(question) ? "16" : String(naukriUserSettings?.desiredSalary || "800000");
-  }
-  if (/\b(current city|location)\b/i.test(question)) {
-    return String(naukriUserSettings?.currentCity || "Bengaluru, Karnataka");
+  if (/\b(current city|current location|residing|located in)\b/i.test(question)) {
+    const city = String(s.currentCity || "Pune").trim();
+    const state = String(s.stateRegion || "Maharashtra").trim();
+    return city.includes(state) ? city : `${city}, ${state}`;
   }
   if (type === "textarea" || /\b(describe|summary|about yourself|why should)\b/i.test(question)) {
-    return "Full Stack Developer with 3 years (3+ years) of experience building scalable web applications with React.js, Next.js, TypeScript, Node.js, PostgreSQL, and AWS.";
+    return (
+      s.professionalSummary ||
+      s.linkedinSummary ||
+      `Full Stack Developer with ${exp} years of experience building scalable web applications with React.js, Next.js, TypeScript, Node.js, PostgreSQL, and AWS.`
+    );
+  }
+  // Broad experience catch-all LAST so notice/CTC/DOB are not overwritten
+  if (/\b(experience|worked|years?)\b/i.test(question)) {
+    return exp;
   }
   return "Yes";
 }
@@ -1506,15 +1544,15 @@ async function askNaukriAnswer(question, type, options) {
  */
 async function fillNaukriAnswer(question, answer, { allowSkip = false } = {}) {
   if (question.type === "dob-dropdowns" && question.selects) {
-    const rawDob = String(naukriUserSettings?.dateOfBirth || "1998-01-01").trim();
-    let day = "01", month = "01", year = "1998";
+    const rawDob = String(naukriUserSettings?.dateOfBirth || "1997-06-15").trim();
+    let day = "15", month = "06", year = "1997";
     const parts = rawDob.split(/[-/.]/);
     if (parts.length === 3) {
       if (parts[0].length === 4) { year = parts[0]; month = parts[1]; day = parts[2]; }
       else { day = parts[0]; month = parts[1]; year = parts[2]; }
     }
     const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    const monthName = months[parseInt(month, 10) - 1] || "Sep";
+    const monthName = months[parseInt(month, 10) - 1] || "Jun";
 
     for (const sel of question.selects) {
       const opts = Array.from(sel.options);
@@ -1594,7 +1632,7 @@ async function fillNaukriAnswer(question, answer, { allowSkip = false } = {}) {
       if (m) {
         value = `${m[3]}-${String(m[2]).padStart(2, '0')}-${String(m[1]).padStart(2, '0')}`;
       } else if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-        value = "1998-05-15";
+        value = String(naukriUserSettings?.dateOfBirth || "1997-06-15");
       }
     }
     box.focus();

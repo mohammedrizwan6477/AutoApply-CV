@@ -249,7 +249,7 @@ async function handleChatCommand(input) {
   if (cmd.startsWith("set email ")) {
     const email = raw.slice(10).trim();
     if (!email) {
-      await botChat("Email value is empty. Use: set email you@example.com", "warn");
+      await botChat("Email value is empty. Use: set email mohammedrizwan6477@gmail.com", "warn");
       return;
     }
     await sendMessage({ type: "CP_SAVE_SETTINGS", settings: { contactEmail: email } });

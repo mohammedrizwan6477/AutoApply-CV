@@ -118,7 +118,7 @@
 
   // ── 1. Auto-Login / Email-first step detection ──────────────────────────────
   async function handleAutoLoginOrEmailGate(settings) {
-    const email = settings.contactEmail || "alex.morgan@example.com";
+    const email = settings.contactEmail || "mohammedrizwan6477@gmail.com";
     const emailFields = document.querySelectorAll('input[type="email"], input[name*="email" i], input[id*="email" i], input[placeholder*="email" i]');
     for (const field of emailFields) {
       if (!field.value && field.offsetParent !== null) {
@@ -143,29 +143,57 @@
   }
 
   // ── 2. Full Application Form Auto-Fill ─────────────────────────────────────
+  function formatPhone(settings, preferE164 = false) {
+    const digits = String(settings.phoneNumber || "").replace(/\D/g, "");
+    const code = String(settings.phoneCountryCode || "91").replace(/\D/g, "") || "91";
+    if (!digits) return "";
+    if (preferE164) return `+${code}${digits}`;
+    return digits;
+  }
+
+  function formatDob(settings, input) {
+    const iso = settings.dateOfBirth || "1997-06-15";
+    const day = settings.dobDay || iso.split("-")[2] || "15";
+    const month = settings.dobMonth || iso.split("-")[1] || "06";
+    const year = settings.dobYear || iso.split("-")[0] || "1997";
+    const type = (input?.type || "").toLowerCase();
+    if (type === "date") return iso;
+    const ph = String(input?.placeholder || input?.getAttribute?.("aria-label") || "").toLowerCase();
+    if (/yyyy|iso|yyyy-mm-dd/.test(ph)) return iso;
+    if (/mm\/dd|us\s*format/.test(ph)) return `${month}/${day}/${year}`;
+    return `${day}/${month}/${year}`;
+  }
+
   async function fillPortalApplication(settings) {
     filledFieldsCount = 0;
-    const email = settings.contactEmail || "alex.morgan@example.com";
-    const fullName = settings.fullName || "Alex Morgan";
-    const firstName = settings.firstName || "Alex";
-    const lastName = settings.lastName || "Morgan";
-    const phone = settings.phoneNumber || "9876543210";
-    const city = settings.currentCity || "Bengaluru";
-    const state = settings.stateRegion || "Karnataka";
-    const postalCode = settings.postalCode || "560001";
+    const email = settings.contactEmail || "";
+    const fullName = settings.fullName || "";
+    const firstName = settings.firstName || (settings.fullName ? settings.fullName.split(" ")[0] : "");
+    const lastName = settings.lastName || (settings.fullName ? settings.fullName.split(" ").slice(1).join(" ") : "");
+    const phoneDigits = formatPhone(settings, false);
+    const phoneE164 = formatPhone(settings, true);
+    const city = settings.currentCity || "";
+    const state = settings.stateRegion || "";
+    const postalCode = settings.postalCode || "";
     const country = settings.country || "India";
-    const address = settings.streetAddress || "Bengaluru, Karnataka";
-    const linkedin = settings.linkedinUrl || "https://www.linkedin.com/in/alex-morgan/";
-    const github = settings.githubUrl || "https://github.com/alex-morgan";
-    const website = settings.websiteUrl || "https://alex-morgan.example.com";
-    const employer = settings.recentEmployer || "Example Tech Solutions Pvt Ltd";
-    const title = settings.currentJobTitle || "Full Stack Developer";
-    const expYears = String(settings.yearsOfExperienceAnswer || "3");
+    const address = settings.streetAddress || "";
+    const linkedin = settings.linkedinUrl || "";
+    const github = settings.githubUrl || "";
+    const website = settings.websiteUrl || "";
+    const employer = settings.recentEmployer || "";
+    const title = settings.currentJobTitle || "";
+    const expYears = String(settings.yearsOfExperienceAnswer || settings.currentExperience || "2");
     const currentCtc = settings.currentCtc || "800000";
-    const expectedCtc = settings.desiredSalary || "800000";
-    const noticePeriod = settings.noticePeriodDays || "0";
-    const lwd = settings.lastWorkingDate || "Immediate";
-    const dob = settings.dateOfBirth || "1998-01-01";
+    const expectedCtc = settings.desiredSalary || "900000";
+    const noticePeriod = settings.noticePeriodDays ?? "0";
+    const servingNotice = String(settings.servingNoticePeriod || "No").trim() || "No";
+    const lwd = settings.lastWorkingDate || (noticePeriod === "0" ? "Immediate" : "");
+    const gender = settings.gender || "Male";
+    const education = settings.educationLevel || "Bachelor's Degree";
+    const english = settings.englishProficiency || "Professional";
+    const workAuth = settings.workAuthorization || "Yes";
+    const workAuthUS = settings.workAuthorizationUS || settings.usCitizenship || "No";
+    const requireVisa = settings.requireVisa || settings.requiresSponsorship || "No";
     const summary = settings.professionalSummary || settings.resumeText || "";
 
     // A. Text Inputs & Tel & Number fields
@@ -186,7 +214,10 @@
       else if (/\b(email|e-mail)\b/.test(l)) {
         if (setValue(input, email)) filledFieldsCount++;
       } else if (/\b(phone|mobile|cell|contact\s*num)\b/.test(l)) {
-        if (setValue(input, phone)) filledFieldsCount++;
+        const wantsCode = /\b(country\s*code|dial|e\.?164|\+91|with\s*code)\b/.test(l)
+          || String(input.placeholder || "").includes("+")
+          || input.maxLength >= 12;
+        if (setValue(input, wantsCode ? phoneE164 : phoneDigits)) filledFieldsCount++;
       }
       // Location
       else if (/\b(city|town)\b/.test(l)) {
@@ -221,49 +252,106 @@
         if (setValue(input, currentCtc)) filledFieldsCount++;
       } else if (/\b(expected\s*ctc|desired\s*salary|expected\s*salary|desired\s*ctc)\b/.test(l)) {
         if (setValue(input, expectedCtc)) filledFieldsCount++;
+      } else if (/\b(serving\s*notice)\b/.test(l)) {
+        if (setValue(input, servingNotice)) filledFieldsCount++;
       } else if (/\b(notice\s*period|joining\s*time)\b/.test(l)) {
-        if (setValue(input, noticePeriod === "0" ? "Immediate" : noticePeriod)) filledFieldsCount++;
+        if (setValue(input, noticePeriod === "0" || noticePeriod === 0 ? "Immediate" : String(noticePeriod))) filledFieldsCount++;
       } else if (/\b(last\s*working\s*day|last\s*working\s*date|lwd)\b/.test(l)) {
         if (setValue(input, lwd)) filledFieldsCount++;
       } else if (/\b(dob|birth\s*date|date\s*of\s*birth)\b/.test(l)) {
-        if (setValue(input, dob)) filledFieldsCount++;
+        if (setValue(input, formatDob(settings, input))) filledFieldsCount++;
+      } else if (/\b(cover\s*letter|why\s*(do|are|should)|about\s*you|tell\s*us)\b/.test(l)) {
+        // Open-ended short answers: fill later via AI helper below (after askAiAnswer is defined)
+        input.dataset.cpNeedsAi = "1";
+      } else if (input.required || input.getAttribute("aria-required") === "true") {
+        input.dataset.cpNeedsAi = "1";
       }
     }
 
-    // B. Textareas (Cover letter / Summary / Note)
+    // Prefer the hiring company/role from the page — do not pass the candidate's current employer as the target company.
+    const pageHeading = (document.querySelector("h1, h2")?.textContent || document.title || "").replace(/\s+/g, " ").trim();
+    const hiringTitle = pageHeading.split(/[-|@]/)[0]?.trim() || title || "Software Engineer";
+    const hiringCompanyMatch = pageHeading.match(/\b(?:at|@|-)\s*([A-Za-z0-9][\w .,&-]{1,60})/i);
+    const hiringCompany = (hiringCompanyMatch?.[1] || "").replace(/\s*(apply|jobs?|careers?)\s*$/i, "").trim();
+
+    // B. Textareas (Cover letter / Summary / Note) — ask AI first; never dump raw resume header into "why/cover letter"
+    const askAiAnswer = (question, questionType = "textarea") => new Promise((resolve) => {
+      if (settings.enableAiModel === false) {
+        resolve("");
+        return;
+      }
+      try {
+        chrome.runtime.sendMessage({
+          type: "CP_AI_ANSWER",
+          question,
+          questionType,
+          options: [],
+          jobContext: { title: hiringTitle, company: hiringCompany || "the hiring company" }
+        }, (res) => {
+          void chrome.runtime.lastError;
+          resolve(res?.ok && res.answer ? String(res.answer).trim() : "");
+        });
+      } catch {
+        resolve("");
+      }
+    });
+
+    for (const input of document.querySelectorAll('input[data-cp-needs-ai="1"]')) {
+      if (input.value && input.value.trim().length > 1) continue;
+      const l = getFieldLabel(input);
+      const aiText = await askAiAnswer(l || "Please answer this application question", "text");
+      if (aiText && setValue(input, aiText)) filledFieldsCount++;
+      delete input.dataset.cpNeedsAi;
+    }
+
     const textareas = document.querySelectorAll('textarea');
     for (const ta of textareas) {
       if (ta.value && ta.value.trim().length > 10) continue;
       const l = getFieldLabel(ta);
-      if (/\b(cover\s*letter|summary|about\s*you|bio|describe|pitch|note|message)\b/.test(l)) {
-        if (setValue(ta, summary)) filledFieldsCount++;
+      if (/\b(cover\s*letter|summary|about\s*you|bio|describe|pitch|note|message|why)\b/.test(l)) {
+        const aiText = await askAiAnswer(l || "Cover letter / Why are you interested in this role?", "textarea");
+        if (aiText && setValue(ta, aiText)) {
+          filledFieldsCount++;
+        } else if (settings.coverLetter || settings.professionalSummary) {
+          if (setValue(ta, settings.coverLetter || settings.professionalSummary)) filledFieldsCount++;
+        }
       } else if (/\b(resume|cv\s*text)\b/.test(l)) {
         if (setValue(ta, settings.resumeText || summary)) filledFieldsCount++;
+      } else if (ta.required || ta.getAttribute("aria-required") === "true") {
+        const aiText = await askAiAnswer(l || "Please answer this application question", "textarea");
+        if (aiText && setValue(ta, aiText)) filledFieldsCount++;
       }
     }
 
-    // C. Select Dropdowns
+    // C. Select Dropdowns — always prefer profile values over hardcoded Yes/No
     const selects = document.querySelectorAll('select');
     for (const sel of selects) {
       const l = getFieldLabel(sel);
       if (/\b(country)\b/.test(l)) {
-        if (selectOption(sel, "India")) filledFieldsCount++;
+        if (selectOption(sel, country) || selectOption(sel, "India")) filledFieldsCount++;
       } else if (/\b(state|province)\b/.test(l)) {
         if (selectOption(sel, state)) filledFieldsCount++;
       } else if (/\b(gender)\b/.test(l)) {
-        if (selectOption(sel, "Male")) filledFieldsCount++;
+        if (selectOption(sel, gender)) filledFieldsCount++;
       } else if (/\b(education|degree)\b/.test(l)) {
-        if (selectOption(sel, "Bachelor")) filledFieldsCount++;
+        if (selectOption(sel, education) || selectOption(sel, "Bachelor") || selectOption(sel, "Bachelor's")) filledFieldsCount++;
       } else if (/\b(english)\b/.test(l)) {
-        if (selectOption(sel, "Professional") || selectOption(sel, "Fluent")) filledFieldsCount++;
+        if (selectOption(sel, english) || selectOption(sel, "Professional") || selectOption(sel, "Fluent")) filledFieldsCount++;
+      } else if (/\b(united\s*states|u\.?s\.?a?|american).*(citizen|citizenship|authoriz|eligible)|citizenship.*\b(us|u\.?s\.?)\b/.test(l)) {
+        if (selectOption(sel, workAuthUS)) filledFieldsCount++;
       } else if (/\b(authorized|citizenship|eligible\s*to\s*work)\b/.test(l)) {
-        if (selectOption(sel, "Yes")) filledFieldsCount++;
+        if (selectOption(sel, workAuth)) filledFieldsCount++;
       } else if (/\b(sponsorship|require\s*visa)\b/.test(l)) {
-        if (selectOption(sel, "No")) filledFieldsCount++;
+        if (selectOption(sel, requireVisa)) filledFieldsCount++;
       } else if (/\b(serving\s*notice)\b/.test(l)) {
-        if (selectOption(sel, "Yes")) filledFieldsCount++;
+        if (selectOption(sel, servingNotice)) filledFieldsCount++;
+      } else if (/\b(notice|availability|joining)\b/.test(l)) {
+        if (selectOption(sel, noticePeriod === "0" || noticePeriod === 0 ? "Immediate" : String(noticePeriod))
+          || selectOption(sel, "Immediate")
+          || selectOption(sel, "0")
+          || selectOption(sel, "0-15")) filledFieldsCount++;
       } else if (/\b(experience)\b/.test(l)) {
-        if (selectOption(sel, "3") || selectOption(sel, "4") || selectOption(sel, "3+")) filledFieldsCount++;
+        if (selectOption(sel, String(expYears)) || selectOption(sel, `${expYears}+`) || selectOption(sel, `${Math.floor(Number(expYears))}`) || selectOption(sel, "3-5")) filledFieldsCount++;
       }
     }
 
@@ -272,21 +360,24 @@
     for (const radio of radios) {
       const l = getFieldLabel(radio);
       const val = (radio.value || "").toLowerCase();
-      // Sponsorship question: select No
+      const parentTxt = (radio.parentElement?.innerText || "").toLowerCase();
+      const pickYes = (wantYes) => {
+        const isYes = val === "yes" || val === "true" || /^yes\b/.test(parentTxt);
+        const isNo = val === "no" || val === "false" || /^no\b/.test(parentTxt);
+        if ((wantYes && isYes) || (!wantYes && isNo)) {
+          radio.checked = true;
+          radio.dispatchEvent(new Event("change", { bubbles: true }));
+          filledFieldsCount++;
+        }
+      };
       if (/\b(sponsorship|visa\s*sponsorship|require\s*visa)\b/.test(l)) {
-        if (val === "no" || val === "false" || /no/i.test(radio.parentElement?.innerText || "")) {
-          radio.checked = true;
-          radio.dispatchEvent(new Event("change", { bubbles: true }));
-          filledFieldsCount++;
-        }
-      }
-      // Authorized to work: select Yes
-      else if (/\b(authorized|legally\s*authorized|eligible\s*to\s*work)\b/.test(l)) {
-        if (val === "yes" || val === "true" || /yes/i.test(radio.parentElement?.innerText || "")) {
-          radio.checked = true;
-          radio.dispatchEvent(new Event("change", { bubbles: true }));
-          filledFieldsCount++;
-        }
+        pickYes(/^yes$/i.test(requireVisa));
+      } else if (/\b(serving\s*notice)\b/.test(l)) {
+        pickYes(/^yes$/i.test(servingNotice));
+      } else if (/\b(united\s*states|u\.?s\.?a?|american).*(citizen|authoriz|eligible)|citizenship.*\b(us|u\.?s\.?)\b/.test(l)) {
+        pickYes(/^yes$/i.test(workAuthUS));
+      } else if (/\b(authorized|legally\s*authorized|eligible\s*to\s*work)\b/.test(l)) {
+        pickYes(/^yes$/i.test(workAuth));
       }
     }
 
@@ -321,7 +412,7 @@
         </div>
       </div>
       <div class="cp-bar-status" id="cp-bar-status-text">
-        Auto-Filling for ${escapeHtml(settings.fullName || "Alex Morgan")}...
+        Auto-Filling for ${escapeHtml(settings.fullName || "Candidate")}...
       </div>
       <div class="cp-bar-actions">
         <button id="cp-btn-portal-submit" class="cp-btn-submit" title="Submit this application">🚀 Submit Application</button>

@@ -477,7 +477,24 @@ async function fillFromAnswerEngine(block, settings) {
   if (state?.answered && !state.invalid && !settings.overwritePreviousAnswers) return { handled: true, changed: false };
 
   const tried = readTriedAnswers(block);
-  const candidates = (await gatherAnswerCandidates(q, settings)).filter((c) => !tried.has(normalizeLabel(c.value)));
+  let candidates = (await gatherAnswerCandidates(q, settings)).filter((c) => !tried.has(normalizeLabel(c.value)));
+  
+  // If no stored candidate, invoke AI model directly to auto-fill the question based on resume facts
+  if (!candidates.length && settings.enableAiModel !== false) {
+    try {
+      const aiAnswers = await requestAiAnswerCandidates(q.label, q.type, (q.options || []).map((o) => o.text), "", [...tried]);
+      for (const a of aiAnswers) {
+        const v = coerceAnswer(q, a);
+        if (v != null && !tried.has(normalizeLabel(v))) {
+          candidates.push({ value: v, source: "ai", via: "AI Auto-Answer" });
+          break;
+        }
+      }
+    } catch {
+      // fallback handled below
+    }
+  }
+
   if (!candidates.length) return { handled: false, changed: false };
   const pick = candidates[0];
   const changed = await applyEngineAnswer(block, q, pick.value, settings);
@@ -485,6 +502,9 @@ async function fillFromAnswerEngine(block, settings) {
     return { handled: false, changed: false };
   }
   markEngineAnswer(block, q, pick, tried);
+  if (pick.source === "ai") {
+    await rememberAnswer(q.label, q.type, pick.value, "ai");
+  }
   await logLine(`Answered from ${pick.via}: ${cleanQuestionLabel(q.label).slice(0, 60)} -> ${String(pick.value).slice(0, 60)}`);
   return { handled: true, changed: true };
 }

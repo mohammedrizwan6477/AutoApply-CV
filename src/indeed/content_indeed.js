@@ -1842,7 +1842,13 @@ function resolveFieldAnswer(label, settings) {
   // Contact Info fields
   if (normalized.includes("email")) return normalizeText(settings.contactEmail || settings.email);
   if (normalized.includes("phone") || normalized.includes("mobile") || normalized.includes("contact number")) {
-    return normalizeText(settings.phoneNumber || settings.phone);
+    const digits = String(settings.phoneNumber || settings.phone || "").replace(/\D/g, "");
+    const code = String(settings.phoneCountryCode || "91").replace(/\D/g, "") || "91";
+    if (!digits) return "";
+    if (normalized.includes("country code") || normalized.includes("dial") || normalized.includes("with code")) {
+      return `+${code}${digits}`;
+    }
+    return digits;
   }
   if (normalized === "full name" || normalized.includes("legal name") || normalized === "name") {
     return normalizeText(settings.fullName || `${settings.firstName || ""} ${settings.lastName || ""}`.trim());
@@ -1854,13 +1860,13 @@ function resolveFieldAnswer(label, settings) {
     return normalizeText(settings.lastName || (settings.fullName ? settings.fullName.split(" ").slice(1).join(" ") : ""));
   }
   if (normalized.includes("city") || normalized.includes("location") || normalized.includes("address")) {
-    return normalizeText(settings.currentCity || settings.searchLocation || "Bengaluru");
+    return normalizeText(settings.currentCity || settings.searchLocation || "Pune");
   }
   if (normalized.includes("postal") || normalized.includes("zip")) {
-    return normalizeText(settings.postalCode || "560001");
+    return normalizeText(settings.postalCode || "");
   }
   if (normalized.includes("state") || normalized.includes("province") || normalized.includes("region")) {
-    return normalizeText(settings.stateRegion || "Karnataka");
+    return normalizeText(settings.stateRegion || "Maharashtra");
   }
   if (normalized.includes("country")) {
     return normalizeText(settings.country || "India");
@@ -1871,7 +1877,13 @@ function resolveFieldAnswer(label, settings) {
     return normalizeText(settings.websiteUrl || settings.portfolioUrl || settings.githubUrl || settings.linkedinUrl);
   }
 
-  // Work Authorization / Visa / Citizenship
+  // Work Authorization / Visa / Citizenship — default No for US; Yes only for India/local work auth
+  if (
+    /\b(united states|u\.?s\.?a?|american)\b/.test(normalized) &&
+    (normalized.includes("citizen") || normalized.includes("authoriz") || normalized.includes("eligible"))
+  ) {
+    return normalizeText(settings.usCitizenship || settings.workAuthorizationUS || "No");
+  }
   if (
     normalized.includes("authorized") ||
     normalized.includes("legally") ||
@@ -1879,10 +1891,10 @@ function resolveFieldAnswer(label, settings) {
     normalized.includes("right to work") ||
     normalized.includes("citizenship")
   ) {
-    return normalizeText(settings.usCitizenship || settings.workAuthorizationUS || "Yes");
+    return normalizeText(settings.workAuthorization || "Yes");
   }
   if (normalized.includes("visa") || normalized.includes("sponsor") || normalized.includes("sponsorship")) {
-    return normalizeText(settings.requireVisa || "No");
+    return normalizeText(settings.requireVisa || settings.requiresSponsorship || "No");
   }
 
   // Commute, Relocation & Onsite
@@ -1914,16 +1926,30 @@ function resolveFieldAnswer(label, settings) {
   }
 
   // Salary & Compensation
+  if (/\b(current\s*ctc|current\s*salary|present\s*salary|current\s*pay)\b/.test(normalized)) {
+    return normalizeText(settings.currentCtc || "800000");
+  }
   if (normalized.includes("salary") || normalized.includes("compensation") || normalized.includes("pay") || normalized.includes("rate") || normalized.includes("ctc")) {
-    return normalizeText(settings.desiredSalary || settings.currentCtc || "800000");
+    return normalizeText(settings.desiredSalary || settings.currentCtc || "900000");
   }
 
   // Notice Period & Availability
+  if (/\bserving notice\b/.test(normalized)) {
+    return normalizeText(settings.servingNoticePeriod || "No");
+  }
   if (normalized.includes("notice") || normalized.includes("period")) {
-    return normalizeText(settings.noticePeriodDays || "Immediate");
+    const days = String(settings.noticePeriodDays ?? "0");
+    return days === "0" ? "Immediate" : normalizeText(days);
+  }
+  if (normalized.includes("last working") || normalized === "lwd") {
+    return normalizeText(settings.lastWorkingDate || "Immediate");
   }
   if (normalized.includes("start date") || normalized.includes("available") || normalized.includes("when can you start")) {
-    return "Immediately";
+    return String(settings.noticePeriodDays ?? "0") === "0" ? "Immediately" : normalizeText(settings.lastWorkingDate || "Immediately");
+  }
+  if (normalized.includes("date of birth") || normalized.includes("dob") || normalized.includes("birth date")) {
+    const iso = settings.dateOfBirth || "1997-06-15";
+    return `${settings.dobDay || iso.split("-")[2] || "15"}/${settings.dobMonth || iso.split("-")[1] || "06"}/${settings.dobYear || iso.split("-")[0] || "1997"}`;
   }
 
   // Education / Degrees / Certifications

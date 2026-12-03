@@ -1,7 +1,7 @@
 /**
  * AutoApplyCV - Environment & AI Credentials Template
  * Example template for AI model credentials.
- * Copy this file to envCredentials.js or configure your .env file in the extension root.
+ * Copy this file to envCredentials.js for a JS-only local override, or use `.env` in the project root.
  */
 
 var DEFAULT_ENV_CREDENTIALS = {
@@ -14,12 +14,13 @@ var DEFAULT_ENV_CREDENTIALS = {
   groqApiKey: "",
   groqModel: "llama-3.3-70b-versatile",
   openrouterApiKey: "",
-  openrouterModel: "google/gemini-2.0-flash-exp:free",
+  openrouterModel: "nvidia/nemotron-3.5-lightning:free",
   ollamaEndpoint: "http://localhost:11434",
   ollamaModel: "llama3",
   customAiEndpoint: "",
   customAiApiKey: "",
-  customAiModel: ""
+  customAiModel: "",
+  aiProvider: "groq"
 };
 
 if (typeof globalThis !== "undefined") {

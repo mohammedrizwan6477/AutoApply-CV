@@ -1,0 +1,10 @@
+.env
+.env.local
+.env.*.local
+src/data/envCredentials.js
+_metadata/
+.DS_Store
+node_modules/
+*.log
+.cursor/
+tmp/

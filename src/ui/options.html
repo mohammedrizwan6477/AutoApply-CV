@@ -4,948 +4,283 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>REA AutoApply CV Settings</title>
+  <title>REA AutoApply - Platform & Cold Email Settings</title>
   <link rel="stylesheet" href="options.css" />
+  <style>
+    .minimal-wrap {
+      max-width: 680px;
+      margin: 28px auto;
+      padding: 0 16px;
+    }
+    .platform-links-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .platform-btn {
+      padding: 10px 14px;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font: 600 13px system-ui;
+      color: #1e293b;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      text-decoration: none;
+      transition: all 0.2s ease;
+    }
+    .platform-btn:hover {
+      border-color: #6366f1;
+      background: #eef2ff;
+      color: #4338ca;
+    }
+    .card-section {
+      background: #ffffff;
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 20px;
+      border: 1.5px solid #e2e8f0;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+    }
+  </style>
 </head>
 
 <body>
-  <main class="wrap">
-    <header class="page-head">
-      <img class="brand-logo" src="/icons/icon48.png" alt="REA AutoApply CV" />
+  <main class="minimal-wrap">
+    <header class="page-head" style="margin-bottom: 18px;">
+      <img class="brand-logo" src="/icons/icon48.png" alt="REA AutoApply" />
       <div class="head-text">
-        <h1>REA AutoApply CV Settings</h1>
-        <p class="sub">How the LinkedIn copilot searches and runs.</p>
+        <h1 style="font-size: 20px;">REA AutoApply Copilot</h1>
+        <p class="sub" style="font-size: 13px;">Platform-Driven Job Apply & Skills-Based Cold Email Finder</p>
       </div>
-      <span id="account-chip" class="account-chip">Checking account...</span>
+      <span id="account-chip" class="account-chip connected">Platform Mode Active</span>
     </header>
 
-    <!-- ═══ Resume Import & Auto-Fetch Hub ═══ -->
-    <section class="card" style="border: 2px solid #6047f5; background: linear-gradient(135deg, #f8f7ff 0%, #ffffff 100%); box-shadow: 0 4px 14px rgba(96,71,245,0.08); margin-bottom: 24px;">
-      <div class="card-head" style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;">
-        <div>
-          <h2 style="color:#3730a3;display:flex;align-items:center;gap:8px;">
-            <span>📄</span> Resume Auto-Fetch & Candidate Profile Sync
-          </h2>
-          <p style="color:#4b5563;">Auto-load your real candidate data directly from your verified Resume Profile or upload a resume file (PDF, JSON, or TXT). Job applications across LinkedIn, Indeed, and Naukri will strictly use this verified data.</p>
-        </div>
-        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-          <button type="button" id="btnFillFromResume" class="btn"
-            style="padding:10px 18px;background:#4338ca;color:#fff;border:0;border-radius:8px;font:700 13px system-ui;cursor:pointer;display:inline-flex;align-items:center;gap:8px;box-shadow:0 2px 8px rgba(67,56,202,0.35);white-space:nowrap;">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-              <polyline points="14 2 14 8 20 8" />
-              <line x1="16" y1="13" x2="8" y2="13" />
-              <line x1="16" y1="17" x2="8" y2="17" />
-            </svg>
-            ⚡ Auto-Fetch Data from Resume Profile
-          </button>
-        </div>
-      </div>
-
-      <div id="resumeDropZone" style="margin-top:16px;padding:16px 20px;background:#ffffff;border:2px dashed #818cf8;border-radius:10px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;transition:all 0.2s ease;cursor:pointer;">
-        <div style="flex:1;min-width:280px;">
-          <strong style="display:block;font-size:14.5px;color:#1e1b4b;margin-bottom:4px;">Upload & Auto-Fetch From Resume (PDF / JSON / TXT / DOCX)</strong>
-          <span style="font-size:12.5px;color:#475569;line-height:1.5;display:block;">
-            Upload karne par aapka Real Data (Name, Email, Phone, Skills, Links, Summary) <b>auto fetch</b> ho jayega. Baaki remaining fields aap niche <b>manually fill</b> kar sakte hain.
-          </span>
-        </div>
-        <div style="display:flex;align-items:center;gap:10px;">
-          <input type="file" id="resumeFileInput" accept=".pdf,.json,.txt,.doc,.docx" style="display:none;" />
-          <button type="button" id="btnTriggerResumeUpload" style="padding:10px 18px;background:#4f46e5;color:#ffffff;border:0;border-radius:8px;font:700 13px system-ui;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 6px rgba(79,70,229,0.3);">
-            📁 Choose Resume File
-          </button>
-          <span id="resumeUploadFileName" style="font-size:12px;color:#475569;font-weight:600;">No file chosen</span>
-        </div>
-      </div>
-      <div id="resumeImportStatus" style="margin-top:12px;font-size:13px;font-weight:600;display:none;padding:12px 16px;border-radius:8px;"></div>
-    </section>
-
-    <!-- ═══ Supported Job Platforms Hub ═══ -->
-    <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:16px 20px;margin-bottom:24px;box-shadow:0 2px 8px rgba(0,0,0,0.04);">
-      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
-        <strong style="font-size:13.5px;color:#1e293b;display:flex;align-items:center;gap:6px;">
-          <span>🌐</span> Supported Famous Job Platforms (Multi-Platform Automation Ready)
-        </strong>
-        <span style="font-size:11.5px;color:#6366f1;font-weight:700;background:#eef2ff;padding:3px 9px;border-radius:999px;">12+ Platforms Integrated</span>
-      </div>
-      <div style="display:flex;flex-wrap:wrap;gap:8px;">
-        <a href="https://www.linkedin.com/jobs/" target="_blank" rel="noopener" style="text-decoration:none;font-size:12px;font-weight:600;padding:5px 11px;border-radius:6px;background:#0a66c2;color:#fff;display:inline-flex;align-items:center;gap:4px;">LinkedIn Jobs ↗</a>
-        <a href="https://www.naukri.com" target="_blank" rel="noopener" style="text-decoration:none;font-size:12px;font-weight:600;padding:5px 11px;border-radius:6px;background:#275df5;color:#fff;display:inline-flex;align-items:center;gap:4px;">Naukri ↗</a>
-        <a href="https://in.indeed.com" target="_blank" rel="noopener" style="text-decoration:none;font-size:12px;font-weight:600;padding:5px 11px;border-radius:6px;background:#2164f3;color:#fff;display:inline-flex;align-items:center;gap:4px;">Indeed ↗</a>
-        <a href="https://www.foundit.in" target="_blank" rel="noopener" style="text-decoration:none;font-size:12px;font-weight:600;padding:5px 11px;border-radius:6px;background:#6f42c1;color:#fff;display:inline-flex;align-items:center;gap:4px;">Foundit (Monster) ↗</a>
-        <a href="https://wellfound.com/jobs" target="_blank" rel="noopener" style="text-decoration:none;font-size:12px;font-weight:600;padding:5px 11px;border-radius:6px;background:#111827;color:#fff;display:inline-flex;align-items:center;gap:4px;">Wellfound (AngelList) ↗</a>
-        <a href="https://www.hirist.tech" target="_blank" rel="noopener" style="text-decoration:none;font-size:12px;font-weight:600;padding:5px 11px;border-radius:6px;background:#ea580c;color:#fff;display:inline-flex;align-items:center;gap:4px;">Hirist / IIMJobs ↗</a>
-        <a href="https://www.instahyre.com" target="_blank" rel="noopener" style="text-decoration:none;font-size:12px;font-weight:600;padding:5px 11px;border-radius:6px;background:#059669;color:#fff;display:inline-flex;align-items:center;gap:4px;">Instahyre ↗</a>
-        <a href="https://www.glassdoor.com/Job/index.htm" target="_blank" rel="noopener" style="text-decoration:none;font-size:12px;font-weight:600;padding:5px 11px;border-radius:6px;background:#0caa41;color:#fff;display:inline-flex;align-items:center;gap:4px;">Glassdoor ↗</a>
-        <a href="https://cutshort.io" target="_blank" rel="noopener" style="text-decoration:none;font-size:12px;font-weight:600;padding:5px 11px;border-radius:6px;background:#4338ca;color:#fff;display:inline-flex;align-items:center;gap:4px;">Cutshort ↗</a>
-        <a href="https://internshala.com/jobs" target="_blank" rel="noopener" style="text-decoration:none;font-size:12px;font-weight:600;padding:5px 11px;border-radius:6px;background:#008bdc;color:#fff;display:inline-flex;align-items:center;gap:4px;">Internshala ↗</a>
-        <a href="https://www.dice.com/jobs" target="_blank" rel="noopener" style="text-decoration:none;font-size:12px;font-weight:600;padding:5px 11px;border-radius:6px;background:#e11d48;color:#fff;display:inline-flex;align-items:center;gap:4px;">Dice ↗</a>
-        <a href="https://www.ziprecruiter.com" target="_blank" rel="noopener" style="text-decoration:none;font-size:12px;font-weight:600;padding:5px 11px;border-radius:6px;background:#15803d;color:#fff;display:inline-flex;align-items:center;gap:4px;">ZipRecruiter ↗</a>
-        <span style="font-size:11.5px;color:#64748b;display:inline-flex;align-items:center;padding:5px 10px;background:#f1f5f9;border-radius:6px;">+ Greenhouse, Lever, Workday, Ashby, BambooHR Portals</span>
-      </div>
-    </div>
-
     <form id="settings-form">
-      <!-- ═══ Candidate Profile & Contact ═══ -->
-      <section class="card">
-        <div class="card-head">
-          <h2>Candidate Profile & Contact Information</h2>
-          <p>Used to auto-fill applicant contact information in job applications.</p>
-        </div>
-
-        <div class="grid two">
-          <label class="field">
-            <span>Full Name *</span>
-            <input data-setting="fullName" data-kind="text" type="text" value="Alex Morgan" placeholder="Alex Morgan" />
-          </label>
-          <label class="field">
-            <span>Contact Email *</span>
-            <input data-setting="contactEmail" data-kind="text" type="email" value="alex.morgan@example.com" placeholder="alex.morgan@example.com" />
-          </label>
-        </div>
-
-        <div class="grid three">
-          <label class="field">
-            <span>Phone Country Code</span>
-            <input data-setting="phoneCountryCode" data-kind="text" type="text" value="91" placeholder="91" />
-          </label>
-          <label class="field" style="grid-column: span 2;">
-            <span>Phone Number *</span>
-            <input data-setting="phoneNumber" data-kind="text" type="tel" value="9876543210" placeholder="9876543210" />
-          </label>
-        </div>
-
-        <div class="grid three">
-          <label class="field">
-            <span>Current City *</span>
-            <input data-setting="currentCity" data-kind="text" type="text" value="Bengaluru" placeholder="Bengaluru" />
-          </label>
-          <label class="field">
-            <span>State / Region</span>
-            <input data-setting="stateRegion" data-kind="text" type="text" value="Karnataka" placeholder="Karnataka" />
-          </label>
-          <label class="field">
-            <span>Country *</span>
-            <input data-setting="country" data-kind="text" type="text" value="India" placeholder="India" />
-          </label>
-        </div>
-
-        <div class="grid two">
-          <label class="field">
-            <span>Street Address</span>
-            <input data-setting="streetAddress" data-kind="text" type="text" value="Bengaluru, Karnataka" placeholder="Bengaluru, Karnataka" />
-          </label>
-          <label class="field">
-            <span>Postal / ZIP Code</span>
-            <input data-setting="postalCode" data-kind="text" type="text" value="560001" placeholder="560001" />
-          </label>
-        </div>
-
-        <div class="grid two">
-          <label class="field">
-            <span>LinkedIn Profile URL</span>
-            <input data-setting="linkedinUrl" data-kind="text" type="url" value="https://www.linkedin.com/in/alex-morgan/"
-              placeholder="https://www.linkedin.com/in/alex-morgan/" />
-          </label>
-          <label class="field">
-            <span>Portfolio Website URL</span>
-            <input data-setting="websiteUrl" data-kind="text" type="url" value="https://alex-morgan.example.com" placeholder="https://alex-morgan.example.com" />
-          </label>
-        </div>
-
-        <div class="grid two">
-          <label class="field">
-            <span>GitHub Profile URL</span>
-            <input data-setting="githubUrl" data-kind="text" type="url" value="https://github.com/alex-morgan" placeholder="https://github.com/alex-morgan" />
-          </label>
-          <label class="field">
-            <span>Resume / CV Link (Google Drive / PDF)</span>
-            <input data-setting="resumeUrl" data-kind="text" type="url" value="https://example.com/resume.pdf" placeholder="https://example.com/resume.pdf" />
-            <small style="color: #64748b; margin-top: 3px;">Auto-inserted in cold emails & referral messages ({resume_url})</small>
-          </label>
-        </div>
-      </section>
-
-      <!-- ═══ Experience & Qualifications ═══ -->
-      <section class="card">
-        <div class="card-head">
-          <h2>Experience & Work Details</h2>
-          <p>Answers common recruiter screening questions automatically.</p>
-        </div>
-
-        <div class="grid two">
-          <label class="field">
-            <span>Years of Experience (Criteria) *</span>
-            <select data-setting="yearsOfExperienceAnswer" data-kind="text">
-              <option value="0">0 (Fresher / Entry)</option>
-              <option value="1">1 year</option>
-              <option value="2">2 years</option>
-              <option value="3">3 years</option>
-              <option value="3+" selected>3+ years (3 years / 3 years)</option>
-              <option value="4">4 years</option>
-              <option value="5">5 years</option>
-              <option value="6">6 years</option>
-              <option value="7">7 years</option>
-              <option value="8">8+ years</option>
-              <option value="10">10+ years (Lead / Architect)</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>Education Level</span>
-            <select data-setting="educationLevel" data-kind="text">
-              <option value="Bachelor's Degree" selected>Bachelor's Degree</option>
-              <option value="Master's Degree">Master's Degree</option>
-              <option value="Doctorate">Doctorate</option>
-              <option value="Associate's Degree">Associate's Degree</option>
-              <option value="High School">High School</option>
-            </select>
-          </label>
-        </div>
-
-        <div class="grid two">
-          <label class="field">
-            <span>English Proficiency</span>
-            <select data-setting="englishProficiency" data-kind="text">
-              <option value="Professional" selected>Professional</option>
-              <option value="Native / Bilingual">Native / Bilingual</option>
-              <option value="Fluent">Fluent</option>
-              <option value="Conversational">Conversational</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>Gender</span>
-            <select data-setting="gender" data-kind="text">
-              <option value="Male" selected>Male</option>
-              <option value="Female">Female</option>
-              <option value="Decline to Self-Identify">Decline to Self-Identify</option>
-            </select>
-          </label>
-        </div>
-
-        <div class="grid three">
-          <label class="field">
-            <span>Desired Salary / CTC</span>
-            <input data-setting="desiredSalary" data-kind="text" type="text" value="800000" placeholder="800000" />
-          </label>
-          <label class="field">
-            <span>Current Salary / CTC</span>
-            <input data-setting="currentCtc" data-kind="text" type="text" value="800000" placeholder="800000" />
-          </label>
-          <label class="field">
-            <span>Notice Period (Days)</span>
-            <input data-setting="noticePeriodDays" data-kind="text" type="text" value="0" placeholder="0 (Immediate)" />
-          </label>
-        </div>
-
-        <div class="grid three">
-          <label class="field">
-            <span>Last Working Date (LWD)</span>
-            <input data-setting="lastWorkingDate" data-kind="text" type="text" value="Immediate" placeholder="Immediate" />
-            <small style="color: #64748b; margin-top: 3px;">Auto-answers Naukri LWD questions</small>
-          </label>
-          <label class="field">
-            <span>Serving Notice Period?</span>
-            <select data-setting="servingNoticePeriod" data-kind="text">
-              <option value="Yes" selected>Yes</option>
-              <option value="No">No</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>Date of Birth (DOB)</span>
-            <input data-setting="dateOfBirth" data-kind="text" type="text" value="1998-01-01" placeholder="YYYY-MM-DD or DD/MM/YYYY" />
-            <small style="color: #64748b; margin-top: 3px;">Auto-fills DOB & datepickers</small>
-          </label>
-        </div>
-
-        <div class="grid two">
-          <label class="field">
-            <span>Preferred Job Type</span>
-            <select data-setting="preferredJobType" data-kind="text">
-              <option value="Full Time, Permanent" selected>Full Time, Permanent</option>
-              <option value="Full-time">Full-time</option>
-              <option value="Contract">Contract</option>
-              <option value="Any">Any</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>Preferred Work Mode</span>
-            <select data-setting="preferredWorkMode" data-kind="text">
-              <option value="Remote / Hybrid" selected>Remote / Hybrid</option>
-              <option value="Remote">Remote</option>
-              <option value="Hybrid">Hybrid</option>
-              <option value="On-site">On-site</option>
-              <option value="Flexible">Flexible</option>
-            </select>
-          </label>
-        </div>
-
-        <div class="grid two">
-          <label class="field">
-            <span>Shift Preference</span>
-            <select data-setting="preferredShift" data-kind="text">
-              <option value="Day Shift / Flexible" selected>Day Shift / Flexible</option>
-              <option value="Day Shift">Day Shift</option>
-              <option value="Flexible">Flexible</option>
-              <option value="Rotational">Rotational</option>
-              <option value="Night / US Shift">Night / US Shift</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>Willing to Relocate?</span>
-            <select data-setting="openToRelocation" data-kind="text">
-              <option value="Yes" selected>Yes</option>
-              <option value="No">No</option>
-            </select>
-          </label>
-        </div>
-
-        <div class="grid two">
-          <label class="field">
-            <span>Most Recent Employer</span>
-            <input data-setting="recentEmployer" data-kind="text" type="text"
-              value="Example Tech Solutions Pvt Ltd" placeholder="Example Tech Solutions Pvt Ltd" />
-          </label>
-          <label class="field">
-            <span>Confidence Level (1-10)</span>
-            <input data-setting="confidenceLevel" data-kind="text" type="text" value="9" placeholder="9" />
-          </label>
-        </div>
-
-        <div class="grid two">
-          <label class="field">
-            <span>Require Visa Sponsorship?</span>
-            <select data-setting="requireVisa" data-kind="text">
-              <option value="No">No</option>
-              <option value="Yes">Yes</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>Legally Authorized to Work / Citizen?</span>
-            <select data-setting="usCitizenship" data-kind="text">
-              <option value="Yes">Yes</option>
-              <option value="No">No</option>
-            </select>
-          </label>
-        </div>
-      </section>
-
-      <!-- ═══ Resume & Skills Matching ═══ -->
-      <section class="card" style="border: 2px solid #6047f5; background: #faf9ff;">
-        <div class="card-head">
-          <h2>🎯 Resume & Skills Filtering</h2>
-          <p>Ensure the extension ONLY applies to jobs matching your resume, skills, and target roles.</p>
-        </div>
-
-        <div class="switches" style="margin-bottom: 16px;">
-          <label class="switch-row">
-            <span class="switch-text"><b>Strict Resume & Skills Matching</b><small>Only apply to relevant jobs matching
-                your resume/skills. Skip unrelated jobs automatically.</small></span>
-            <input class="switch" type="checkbox" data-setting="matchResumeOnly" data-kind="check"
-              data-default="true" />
-          </label>
-        </div>
-
-        <label class="field">
-          <span>My Key Skills & Technologies *</span>
-          <textarea data-setting="skills" data-kind="list" rows="3"
-            placeholder="e.g. JavaScript, React, Node.js, Python, TypeScript, HTML, CSS, SQL, Git, Redux">JavaScript, TypeScript, React.js, Next.js, Node.js, Express.js, Python, GraphQL, REST APIs, PostgreSQL, MongoDB, Redux, Redux Toolkit, React Native, Tailwind CSS, Material UI, Bootstrap, ShadCN, Prisma ORM, NeonDB, FastAPI, HTML5, CSS3, SQL, Git, GitHub, GitLab, Docker, AWS, Azure, Jest, React Testing Library, API Testing, Postman, Agile, Scrum, Jira, Web Accessibility, Performance Optimization</textarea>
-          <small>Comma or newline separated. Jobs without these skills will be skipped.</small>
-        </label>
-
-        <label class="field">
-          <span>Resume Text / Professional Summary</span>
-          <textarea data-setting="resumeText" data-kind="text" rows="5"
-            placeholder="Paste your resume text, bio, or summary here. Used to evaluate job relevance and answer recruiter questions automatically...">Alex Morgan
-Full Stack Developer | Software Engineer | React.js | Next.js | Node.js | TypeScript
-Bengaluru, Karnataka, India | +91 9876543210 | alex.morgan@example.com
-LinkedIn: linkedin.com/in/alex-morgan | GitHub: github.com/alex-morgan | Portfolio: alex-morgan.example.com
-Immediate Joiner | Open to Pune, Mumbai, Bengaluru, and Remote
-
-PROFESSIONAL SUMMARY
-Full Stack Developer and Software Engineer with 3 years of experience building responsive web applications for US-based clients using React.js, Next.js, TypeScript, Node.js, GraphQL, REST APIs, and PostgreSQL. Experienced in testing, RBAC, AWS, Git, and Agile/Scrum delivery, with proven results in performance optimization, web accessibility, and application security.
-
-WORK EXPERIENCE
-Senior Software Engineer (Jan 2025 – Jan 2026)
-Example Tech Solutions Pvt Ltd (Client: Example Client, USA) – Bengaluru, India
-– Led frontend migration of the Example Platform from Angular to Next.js with full feature parity, building reusable components and reducing page-load time by 35%.
-– Developed Example Title features across the UI, GraphQL APIs, and PostgreSQL layer using TypeScript and Prisma ORM.
-– Resolved 90%+ of WCAG/ADA accessibility issues using ARC Toolkit and ARIA attributes, improving keyboard and screen-reader usability.
-– Implemented business-rule-driven endorsement-template functionality for property states.
-– Remediated penetration-testing vulnerabilities and verified fixes through GraphQL and API testing.
-– Wrote Jest and React Testing Library tests for every user story and verified all test cases passed before pushing code to GitHub.
-– Collaborated in a 20+ member Agile/Scrum team (about 16 full stack developers, business analysts, a team lead, and a manager); reduced bug count and API response time sprint over sprint.
-
-Full Stack Developer (MERN Stack) (Jan 2023 – Jan 2025)
-Example Learning Technologies Pvt Ltd – Pune, India
-– Built the Learner Module of a blockchain-based credential platform, enabling API-driven transcript requests between learners and universities.
-– Developed responsive React.js interfaces with Redux Toolkit and reusable components.
-– Implemented authentication, JWT, and role-based access control (RBAC) using Node.js and Express.js REST APIs.
-– Optimized frontend rendering and API handling to improve page-load performance.
-
-Software Engineer (Jun 2022 – Mar 2023)
-Example Systems Pvt Ltd – Bengaluru, India
-– Built reusable, responsive MERN-stack UI components across modules.
-– Partnered with QA and business teams to debug and resolve frontend and backend defects.
-
-PROJECTS
-– Example Title (title-genius.example.com) – Engineered a secure title-order platform for a sample US client (Jan 2025 – Jan 2026).
-– Example Platform (platform.example.com) – Rebuilt a legacy application as a modular web platform (Jan 2025 – Jan 2025).
-– Example Learning (example-learning.example.com) – Created learner modules for a digital credential platform (Jan 2023 – Jan 2025).
-
-EDUCATION
-– Example University, Bengaluru – P.G. Diploma in Taxation Law (PGDTL) 2018 – 2020
-– Example University, Bengaluru – Bachelor of Commerce (B.Com) 2014 – 2017
-
-TECHNICAL SKILLS
-– Languages: JavaScript (ES6+), TypeScript, Python, HTML5, CSS3, SQL
-– Frontend: React.js (ReactJS), Next.js (NextJS, SSR/SSG), Redux, Redux Toolkit, React Native, Tailwind CSS, Material UI, Bootstrap, ShadCN
-– Backend: Node.js (NodeJS), Express.js, FastAPI, REST APIs, GraphQL, JWT Authentication, RBAC
-– Databases & Cloud: PostgreSQL, MongoDB, Prisma ORM, NeonDB, AWS, Azure, Docker, Git, GitHub, GitLab
-– Testing: Jest, React Testing Library, API Testing, Postman
-– Practices: Agile, Scrum, Jira, Web Accessibility (WCAG, ADA, ARIA), Application Security, Performance Optimization
-– AI Tools: ChatGPT, Claude, AI-assisted development
-
-LANGUAGES
-– English (Professional), Hindi (Fluent), Marathi (Fluent), Urdu (Fluent)</textarea>
-          <small>Paste your resume text here. The auto-applier uses this to filter matching jobs and answer
-            questions.</small>
-        </label>
-      </section>
-
-      <!-- ═══ Confidentiality Controlled: LinkedIn Connection Cold Outreach & Referral ═══ -->
-      <section class="card" style="border: 2px solid #0a66c2; background: #f0f7ff;">
-        <div class="card-head">
-          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
-            <h2 style="color:#0a66c2;display:flex;align-items:center;gap:8px;">
-              <span>💬</span> LinkedIn 1st Connection Cold Message & Referral
+      <!-- ═══ Card 1: Platform Profile & Candidate Contact ═══ -->
+      <section class="card-section" style="border: 2px solid #6366f1;">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; border-bottom: 1px solid #f1f5f9; padding-bottom: 10px;">
+          <div>
+            <h2 style="font-size: 15.5px; color: #1e1b4b; margin: 0; display: flex; align-items: center; gap: 8px;">
+              <span>🎯</span> Candidate Profile & Platform Settings
             </h2>
-            <span class="badge" style="background:#0a66c2;color:#fff;font-size:11px;padding:3px 8px;border-radius:999px;font-weight:700;">Confidentiality Controlled</span>
+            <span style="font-size: 12px; color: #64748b;">Matching strictly evaluates platform job skills and experience sections.</span>
           </div>
-          <p>When you are viewing or applying to a job where you already have a 1st-degree connection or the job poster is in your network, automatically send a personalized referral / cold message referencing your resume. <b>Kept OFF by default for confidential job hunting.</b></p>
-        </div>
-
-        <div class="switches">
-          <label class="switch-row" style="background:#fff;border:1px solid #bfdbfe;border-radius:8px;padding:12px;margin-bottom:12px;">
-            <span class="switch-text">
-              <b style="color:#0f172a;font-size:14px;">Enable Auto-Message 1st Connections & Hiring Team</b>
-              <small style="color:#475569;">When enabled, automatically sends a polite referral request to any 1st-degree connection found on the job opening. Disable this if your search is confidential or you do not want to reach out to coworkers/contacts.</small>
-            </span>
-            <input class="switch" type="checkbox" data-setting="autoMessageJobConnections" data-kind="check" data-default="false" />
+          <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; cursor: pointer;">
+            <input type="checkbox" data-setting="matchResumeOnly" data-kind="check" checked />
+            Strict Matching
           </label>
         </div>
 
-        <div class="grid two" style="margin-top:12px;">
-          <label class="field">
-            <span>Max Connection Messages per Run</span>
-            <input data-setting="maxConnectionMessagesPerRun" data-kind="number" type="number" value="10" min="1" max="50" placeholder="10" />
-            <small>Safety limit to keep your LinkedIn account safe from spam filters.</small>
+        <!-- Candidate Contact Grid -->
+        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 12px;">
+          <div>
+            <label style="display: block; font-size: 12px; font-weight: 700; color: #1e293b; margin-bottom: 3px;">Full Name *</label>
+            <input data-setting="fullName" data-kind="text" type="text" value="Mohammed Rizwan" style="width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1.5px solid #cbd5e1; border-radius: 7px; font: 13px system-ui;" />
+          </div>
+          <div>
+            <label style="display: block; font-size: 12px; font-weight: 700; color: #1e293b; margin-bottom: 3px;">Email Address *</label>
+            <input data-setting="contactEmail" data-kind="text" type="email" value="mohammedrizwan6477@gmail.com" style="width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1.5px solid #cbd5e1; border-radius: 7px; font: 13px system-ui;" />
+          </div>
+          <div>
+            <label style="display: block; font-size: 12px; font-weight: 700; color: #1e293b; margin-bottom: 3px;">Mobile Number *</label>
+            <input data-setting="phoneNumber" data-kind="text" type="tel" value="9960556477" placeholder="e.g. 9960556477" style="width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1.5px solid #cbd5e1; border-radius: 7px; font: 13px system-ui;" />
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 14px;">
+          <div>
+            <label style="display: block; font-size: 12px; font-weight: 700; color: #1e293b; margin-bottom: 3px;">Portfolio Website</label>
+            <input data-setting="websiteUrl" data-kind="text" type="url" value="https://mrizwan-portfolio-dev.vercel.app" style="width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1.5px solid #cbd5e1; border-radius: 7px; font: 12px system-ui;" />
+          </div>
+          <div>
+            <label style="display: block; font-size: 12px; font-weight: 700; color: #1e293b; margin-bottom: 3px;">LinkedIn Profile URL</label>
+            <input data-setting="linkedinUrl" data-kind="text" type="url" value="https://linkedin.com/in/mohammedrizwan6477" style="width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1.5px solid #cbd5e1; border-radius: 7px; font: 12px system-ui;" />
+          </div>
+          <div>
+            <label style="display: block; font-size: 12px; font-weight: 700; color: #1e293b; margin-bottom: 3px;">GitHub URL</label>
+            <input data-setting="githubUrl" data-kind="text" type="url" value="https://github.com/mohammedrizwan6477" style="width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1.5px solid #cbd5e1; border-radius: 7px; font: 12px system-ui;" />
+          </div>
+        </div>
+
+        <!-- Skills Input -->
+        <div style="margin-bottom: 14px;">
+          <label style="display: block; font-size: 12.5px; font-weight: 700; color: #1e293b; margin-bottom: 4px;">
+            My Key Skills & Technologies *
           </label>
-          <label class="field">
-            <span>Skip If Messaged In Past (Days)</span>
-            <input data-setting="connectionMessageCooldownDays" data-kind="number" type="number" value="30" min="1" max="180" placeholder="30" />
-            <small>Never sends duplicate messages to the same connection within this period.</small>
+          <textarea data-setting="skills" data-kind="list" rows="2" style="width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1.5px solid #cbd5e1; border-radius: 8px; font: 13px system-ui; resize: vertical;"
+            placeholder="e.g. React.js, Next.js, TypeScript, Node.js, GraphQL, PostgreSQL">React.js, Next.js, TypeScript, Node.js, Express.js, Python, PostgreSQL, MongoDB, GraphQL, REST APIs, Tailwind CSS, Docker, AWS</textarea>
+          <small style="color: #64748b; font-size: 11.5px; display: block; margin-top: 3px;">Jobs whose platform skills section does not match will be skipped.</small>
+        </div>
+
+        <!-- Experience Inputs Grid -->
+        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 14px;">
+          <div>
+            <label style="display: block; font-size: 12px; font-weight: 700; color: #1e293b; margin-bottom: 3px;">My Experience (Yrs)</label>
+            <input data-setting="currentExperience" data-kind="number" type="number" min="0" max="30" step="0.1" value="3.8" style="width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1.5px solid #cbd5e1; border-radius: 7px; font: 13px system-ui;" />
+          </div>
+          <div>
+            <label style="display: block; font-size: 12px; font-weight: 700; color: #1e293b; margin-bottom: 3px;">Min Bracket (Yrs)</label>
+            <input data-setting="minExperienceAllowed" data-kind="number" type="number" min="0" max="30" value="2" style="width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1.5px solid #cbd5e1; border-radius: 7px; font: 13px system-ui;" />
+          </div>
+          <div>
+            <label style="display: block; font-size: 12px; font-weight: 700; color: #1e293b; margin-bottom: 3px;">Max Bracket (Yrs)</label>
+            <input data-setting="maxExperienceAllowed" data-kind="number" type="number" min="0" max="30" value="5" style="width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1.5px solid #cbd5e1; border-radius: 7px; font: 13px system-ui;" />
+          </div>
+        </div>
+
+        <!-- Notice Period & Expected Salary -->
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div>
+            <label style="display: block; font-size: 12px; font-weight: 700; color: #1e293b; margin-bottom: 3px;">Notice Period (Days)</label>
+            <input data-setting="noticePeriodDays" data-kind="text" type="text" value="0" placeholder="0 (Immediate), 15, or 30" style="width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1.5px solid #cbd5e1; border-radius: 7px; font: 13px system-ui;" />
+          </div>
+          <div>
+            <label style="display: block; font-size: 12px; font-weight: 700; color: #1e293b; margin-bottom: 3px;">Expected Salary / CTC</label>
+            <input data-setting="desiredSalary" data-kind="text" type="text" value="900000" placeholder="e.g. 900000" style="width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1.5px solid #cbd5e1; border-radius: 7px; font: 13px system-ui;" />
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══ Card 2: Skills-Based Cold Email Finder & Outreach ═══ -->
+      <section class="card-section" style="border: 2px solid #0a66c2;">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; border-bottom: 1px solid #f1f5f9; padding-bottom: 10px;">
+          <div>
+            <h2 style="font-size: 15.5px; color: #0a66c2; margin: 0; display: flex; align-items: center; gap: 8px;">
+              <span>✉️</span> Skills-Based Cold Email Finder
+            </h2>
+            <span style="font-size: 12px; color: #64748b;">Finds hiring emails in LinkedIn posts matching your skills & drafts personalized emails.</span>
+          </div>
+          <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; cursor: pointer;">
+            <input type="checkbox" data-setting="autoSendEmail" data-kind="check" />
+            Auto-Send Email (off = draft only)
           </label>
         </div>
 
-        <label class="field" style="margin-top:12px;">
-          <span>Connection Cold Message Template</span>
-          <textarea data-setting="coldMessageConnectionTemplate" data-kind="text" rows="11" placeholder="Hi {firstName}, ...">Hi {firstName},
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px;">
+          <div>
+            <label style="display: block; font-size: 12px; font-weight: 700; color: #1e293b; margin-bottom: 3px;">Email Client</label>
+            <select data-setting="emailClient" data-kind="text" style="width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1.5px solid #cbd5e1; border-radius: 7px; font: 12.5px system-ui;">
+              <option value="gmail_web" selected>Gmail Web (Auto-Draft)</option>
+              <option value="mailto">Default Mail Client (mailto:)</option>
+            </select>
+          </div>
+          <div>
+            <label style="display: block; font-size: 12px; font-weight: 700; color: #1e293b; margin-bottom: 3px;">Keywords for Cold Email Posts</label>
+            <input data-setting="emailKeywords" data-kind="list" type="text" placeholder="Auto-syncs with My Key Skills" value="" style="width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1.5px solid #cbd5e1; border-radius: 7px; font: 12.5px system-ui;" />
+          </div>
+        </div>
 
-I found your profile on LinkedIn via the job post for {jobTitle} at {company} and wanted to reach out to you directly.
+        <div style="margin-bottom: 10px;">
+          <label style="display: block; font-size: 12px; font-weight: 700; color: #1e293b; margin-bottom: 3px;">Email Subject Template</label>
+          <input data-setting="emailSubjectTemplate" data-kind="text" type="text" value="Application for {job_title} - Mohammed Rizwan (Full Stack Developer | 3 Years 8 Months Exp)" placeholder="Application for {job_title}" style="width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1.5px solid #cbd5e1; border-radius: 7px; font: 12.5px system-ui;" />
+        </div>
 
-I'm Alex Morgan, a Full Stack Developer with 3 years of experience in PostgreSQL, MongoDB, Express.js, React.js, and Node.js, and I have a strong interest in AI engineering.
+        <div>
+          <label style="display: block; font-size: 12px; font-weight: 700; color: #1e293b; margin-bottom: 3px;">Email Message Template</label>
+          <textarea data-setting="emailMessageTemplate" data-kind="text" rows="12" style="width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1.5px solid #cbd5e1; border-radius: 7px; font: 12px system-ui; resize: vertical;"
+            placeholder="Hi {name},&#10;&#10;I found your email on LinkedIn via your hiring post...">Hi {name},
 
-I'm actively looking for a new role and would love to be considered for any Full Stack or AI Engineer openings on your team. My resume is attached to my application, and my portfolio is linked below.
+I found your email on LinkedIn via your hiring post regarding the {job_title} role at {company} and wanted to reach out to you directly.
 
-Could we have a quick chat this week? I'd really appreciate the opportunity.
+I'm Mohammed Rizwan, a Full Stack Developer with 3 years 8 months of experience in React.js, Next.js, TypeScript, Node.js, Express.js, GraphQL, REST APIs, and PostgreSQL.
 
-Portfolio: https://alex-morgan.example.com
-Resume: https://example.com/resume.pdf
-GitHub: https://github.com/alex-morgan
-LinkedIn: https://www.linkedin.com/in/alex-morgan/
+I'm actively looking for a new role and would love to be considered for open {job_title} positions on your team. My verified work samples and credentials:
+
+• Portfolio: https://mrizwan-portfolio-dev.vercel.app
+• GitHub: https://github.com/mohammedrizwan6477
+• LinkedIn: https://linkedin.com/in/mohammedrizwan6477
+
+Could we schedule a quick 10-minute chat this week? I'd really appreciate the opportunity.
 
 Thanks & Regards,
-Alex Morgan | +91 9876543210
-Full Stack Developer | alex.morgan@example.com</textarea>
-          <small>Available tags: {firstName}, {fullName}, {company}, {jobTitle}, {candidateName}, {currentTitle}, {experiencePhrase}, {coreSkills}, {careerInterest}, {candidatePhone}, {candidateEmail}, {portfolioUrl}, {resumeUrl}, {linkedinUrl}, {githubUrl}</small>
-        </label>
+Mohammed Rizwan | +91 9960556477
+Full Stack Developer | mohammedrizwan6477@gmail.com</textarea>
+          <small style="color: #64748b; font-size: 11px; display: block; margin-top: 2px;">
+            Placeholders: <code>{name}</code>, <code>{job_title}</code>, <code>{company}</code>, <code>{skills}</code>, <code>{fullName}</code>. Background AI dynamically tailors the final draft based on the job post.
+          </small>
+        </div>
       </section>
 
-      <!-- ═══ Recruiter Cold Email Outreach (LinkedIn ➔ Gmail) ═══ -->
-      <section class="card" style="border: 2px solid #818cf8; background: #fafaff;">
-        <div class="card-head">
-          <div style="display: flex; align-items: center; justify-content: space-between;">
-            <h2>✉️ Recruiter Cold Email Outreach (Gmail)</h2>
-            <span class="badge" style="background: linear-gradient(135deg, #6366f1, #3b82f6); color: #fff; font-size: 11px; padding: 3px 8px; border-radius: 999px; font-weight: 700;">AI Auto-Writer</span>
-          </div>
-          <p>Autonomous cold emailing powered by your active AI Model. Analyzes each LinkedIn post's Job Description, maps requirements to your verified 3 years experience, and dynamically drafts a personalized pitch with your attached Google Drive Resume link and Portfolio link.</p>
+      <!-- ═══ Card 3: Safety & AI ═══ -->
+      <section class="card-section" style="border: 2px solid #16a34a;">
+        <div style="margin-bottom: 14px; border-bottom: 1px solid #f1f5f9; padding-bottom: 10px;">
+          <h2 style="font-size: 15.5px; color: #166534; margin: 0; display: flex; align-items: center; gap: 8px;">
+            <span>🛡️</span> Safety & AI
+          </h2>
+          <span style="font-size: 12px; color: #64748b;">Keep Dry Run on until you have reviewed answers. Live submit can send real applications.</span>
         </div>
 
-        <div class="switches">
-          <label class="switch-row">
-            <span class="switch-text">
-              <b>AI Dynamic Cold Email Writer</b>
-              <small>When enabled, your configured AI model analyzes the Job Description and auto-writes the personalized email. (Removes rigid static templates).</small>
-            </span>
-            <input class="switch" type="checkbox" data-setting="emailAiEnabled" data-kind="check" data-default="true" />
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px;">
+          <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; cursor: pointer; padding: 8px 10px; background: #f0fdf4; border-radius: 8px; border: 1px solid #bbf7d0;">
+            <input type="checkbox" data-setting="dryRun" data-kind="check" checked />
+            Dry Run (no real submit)
           </label>
-          <label class="switch-row">
-            <span class="switch-text">
-              <b>Auto-Send Email</b>
-              <small>When enabled, Gmail tab automatically dispatches the email after populating resume details.</small>
-            </span>
-            <input class="switch" type="checkbox" data-setting="emailAutoSend" data-kind="check" data-default="true" />
+          <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; cursor: pointer; padding: 8px 10px; background: #fff7ed; border-radius: 8px; border: 1px solid #fed7aa;">
+            <input type="checkbox" data-setting="autoSubmit" data-kind="check" />
+            Live Auto-Submit
           </label>
-          <label class="switch-row">
-            <span class="switch-text">
-              <b>Auto-Close Tab After Sending</b>
-              <small>Closes Gmail tab after sending and returns to LinkedIn feed to continue the queue.</small>
-            </span>
-            <input class="switch" type="checkbox" data-setting="emailAutoClose" data-kind="check" data-default="true" />
+          <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; cursor: pointer; padding: 8px 10px; background: #f8fafc; border-radius: 8px; border: 1px solid #e2e8f0;">
+            <input type="checkbox" data-setting="enableAiModel" data-kind="check" checked />
+            Enable AI Answers
+          </label>
+          <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; cursor: pointer; padding: 8px 10px; background: #f8fafc; border-radius: 8px; border: 1px solid #e2e8f0;">
+            <input type="checkbox" data-setting="liveModeAcknowledged" data-kind="check" />
+            I understand live submit risk
           </label>
         </div>
 
-        <label class="field" style="margin-top:12px;">
-          <span>Offline / API Quota Fallback Subject</span>
-          <input data-setting="emailSubjectTemplate" data-kind="text" type="text"
-            value="Application for {job_title} - Alex Morgan (Full Stack Developer | 3 Yrs Exp)"
-            placeholder="Application for {job_title} - Alex Morgan (Full Stack Developer | 3 Yrs Exp)" />
-          <small>Instant fallback if AI model is offline or network fails.</small>
-        </label>
-
-        <label class="field" style="margin-top:12px;">
-          <span>Offline / API Quota Fallback Message</span>
-          <textarea data-setting="emailMessageTemplate" data-kind="text" rows="11" placeholder="Hi {name}, ...">Hi {name},
-
-I found your email on LinkedIn via the job post and wanted to reach out to you directly.
-
-I'm Alex Morgan, a Full Stack Developer with 3 years of experience in PostgreSQL, MongoDB, Express.js, React.js, and Node.js, and I have a strong interest in AI engineering.
-
-I'm actively looking for a new role and would love to be considered for any {job_role_openings} openings on your team. My resume is attached, and my portfolio is linked below.
-
-Could we have a quick chat this week? I'd really appreciate the opportunity.
-
-Portfolio: https://alex-morgan.example.com
-Resume: https://example.com/resume.pdf
-GitHub: https://github.com/alex-morgan
-LinkedIn: https://www.linkedin.com/in/alex-morgan/
-
-Thanks & Regards,
-Alex Morgan | +91 9876543210
-Full Stack Developer | alex.morgan@example.com
-____________________________________________________________
-https://www.linkedin.com/in/alex-morgan/</textarea>
-          <small>Verified resume links, portfolio, and experience are hardcoded for instant reliability.</small>
-        </label>
-      </section>
-
-      <!-- ═══ Multi-Provider AI Engine (ChatGPT, Gemini, DeepSeek, Groq, OpenRouter, Ollama) ═══ -->
-      <section class="card" style="border: 2px solid #2563eb; background: #f8faff;">
-        <div class="card-head">
-          <div style="display: flex; align-items: center; justify-content: space-between;">
-            <h2>🤖 AI Models & Intelligent Auto-Answer</h2>
-            <span class="badge" style="background: #2563eb; color: #fff; font-size: 11px; padding: 3px 8px; border-radius: 999px; font-weight: 700;">Multi-Provider SDK</span>
-          </div>
-          <p>Autonomously answers recruiter screening questions and selects matching dropdown options based on your resume and candidate profile using your preferred free or paid AI model.</p>
-        </div>
-
-        <div class="switches">
-          <label class="switch-row">
-            <span class="switch-text">
-              <b>Enable AI Auto-Answer</b>
-              <small>When enabled, AI automatically picks the best answer for custom questions, dropdowns, and checkboxes on LinkedIn, Indeed, and Naukri.</small>
-            </span>
-            <input class="switch" type="checkbox" data-setting="enableAiModel" data-kind="check" data-default="true" />
-          </label>
-        </div>
-
-        <div class="grid two" style="margin-top: 14px;">
-          <label class="field">
-            <span>Active AI Provider</span>
-            <select id="aiProviderSelect" data-setting="aiProvider" data-kind="text" data-default="groq">
-              <option value="groq" selected>Groq (100% Free & Fast - Recommended)</option>
-              <option value="gemini">Google Gemini (Free tier)</option>
-              <option value="chatgpt">OpenAI / ChatGPT (gpt-4o-mini, gpt-4o, gpt-3.5)</option>
-              <option value="deepseek">DeepSeek AI (deepseek-chat V3, deepseek-reasoner R1)</option>
-              <option value="openrouter">OpenRouter (Free Community Models)</option>
-              <option value="ollama">Ollama / Local LLM (100% Free & Offline)</option>
-              <option value="custom">Custom OpenAI-Compatible API</option>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div>
+            <label style="display: block; font-size: 12px; font-weight: 700; color: #1e293b; margin-bottom: 3px;">AI Provider</label>
+            <select data-setting="aiProvider" data-kind="text" style="width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1.5px solid #cbd5e1; border-radius: 7px; font: 12.5px system-ui;">
+              <option value="groq" selected>Groq (fast / free)</option>
+              <option value="openrouter">OpenRouter</option>
+              <option value="gemini">Google Gemini</option>
+              <option value="chatgpt">OpenAI / ChatGPT</option>
+              <option value="deepseek">DeepSeek</option>
+              <option value="ollama">Ollama (local)</option>
             </select>
-            <small id="aiProviderHint" style="color: #64748b; margin-top: 4px;">Groq: 100% Free ultra-fast inference.</small>
-          </label>
-
-          <label class="field">
-            <span>Model Name</span>
-            <input id="aiModelInput" data-setting="aiModel" data-kind="text" placeholder="e.g. llama-3.3-70b-versatile, gemini-flash-latest, gpt-4o-mini" data-default="llama-3.3-70b-versatile" />
-            <small style="color: #64748b; margin-top: 4px;">Model identifier used for inference.</small>
-          </label>
-        </div>
-
-        <!-- Individual Provider API Keys -->
-        <div style="margin-top: 14px; padding-top: 14px; border-top: 1px dashed #cbd5e1;">
-          <h3 style="font-size: 13px; font-weight: 700; color: #1e293b; margin-bottom: 10px;">Provider Credentials & Free API Keys</h3>
-
-          <div class="grid two">
-            <!-- Google Gemini -->
-            <label class="field provider-key-field" data-for="gemini">
-              <span>Google Gemini API Key <small style="color: #2563eb; font-weight: 600;">(Free)</small></span>
-              <input data-setting="geminiApiKey" data-kind="text" type="password" placeholder="AIzaSy..." />
-              <small style="color: #64748b; margin-top: 4px;">
-                Get free key in 30s: <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener" style="color: #2563eb; text-decoration: underline; font-weight: 600;">Google AI Studio</a>
-              </small>
-            </label>
-
-            <!-- OpenAI / ChatGPT -->
-            <label class="field provider-key-field" data-for="chatgpt">
-              <span>OpenAI API Key (ChatGPT)</span>
-              <input data-setting="openaiApiKey" data-kind="text" type="password" placeholder="sk-proj-..." />
-              <small style="color: #64748b; margin-top: 4px;">
-                Get key from: <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener" style="color: #2563eb; text-decoration: underline; font-weight: 600;">OpenAI Platform</a>
-              </small>
-            </label>
-
-            <!-- DeepSeek -->
-            <label class="field provider-key-field" data-for="deepseek">
-              <span>DeepSeek API Key</span>
-              <input data-setting="deepseekApiKey" data-kind="text" type="password" placeholder="sk-..." />
-              <small style="color: #64748b; margin-top: 4px;">
-                Get key from: <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener" style="color: #2563eb; text-decoration: underline; font-weight: 600;">DeepSeek Platform</a>
-              </small>
-            </label>
-
-            <!-- Groq -->
-            <label class="field provider-key-field" data-for="groq">
-              <span>Groq API Key <small style="color: #16a34a; font-weight: 600;">(100% Free)</small></span>
-              <input data-setting="groqApiKey" data-kind="text" type="password" placeholder="gsk_..." />
-              <small style="color: #64748b; margin-top: 4px;">
-                Get free high-speed key: <a href="https://console.groq.com/keys" target="_blank" rel="noopener" style="color: #2563eb; text-decoration: underline; font-weight: 600;">Groq Console</a>
-              </small>
-            </label>
-
-            <!-- OpenRouter -->
-            <label class="field provider-key-field" data-for="openrouter">
-              <span>OpenRouter API Key <small style="color: #2563eb; font-weight: 600;">(Free models available)</small></span>
-              <input data-setting="openrouterApiKey" data-kind="text" type="password" placeholder="sk-or-v1-..." />
-              <small style="color: #64748b; margin-top: 4px;">
-                Get key: <a href="https://openrouter.ai/keys" target="_blank" rel="noopener" style="color: #2563eb; text-decoration: underline; font-weight: 600;">OpenRouter Keys</a>
-              </small>
-            </label>
-
-            <!-- Ollama / Local -->
-            <label class="field provider-key-field" data-for="ollama">
-              <span>Ollama Endpoint URL <small style="color: #16a34a; font-weight: 600;">(100% Free / Local)</small></span>
-              <input data-setting="ollamaEndpoint" data-kind="text" placeholder="http://localhost:11434" data-default="http://localhost:11434" />
-              <small style="color: #64748b; margin-top: 4px;">
-                Runs offline on your computer. Download from <a href="https://ollama.com" target="_blank" rel="noopener" style="color: #2563eb; text-decoration: underline; font-weight: 600;">ollama.com</a>
-              </small>
-            </label>
-
-            <!-- Custom API -->
-            <label class="field provider-key-field" data-for="custom">
-              <span>Custom Endpoint URL</span>
-              <input data-setting="customAiEndpoint" data-kind="text" placeholder="https://api.your-proxy.com/v1" />
-              <small style="color: #64748b; margin-top: 4px;">OpenAI-compatible /v1/chat/completions endpoint</small>
-            </label>
-            <label class="field provider-key-field" data-for="custom">
-              <span>Custom API Key</span>
-              <input data-setting="customAiApiKey" data-kind="text" type="password" placeholder="API key (optional)" />
-              <small style="color: #64748b; margin-top: 4px;">Bearer token if required by custom endpoint</small>
-            </label>
+          </div>
+          <div>
+            <label style="display: block; font-size: 12px; font-weight: 700; color: #1e293b; margin-bottom: 3px;">Groq API Key</label>
+            <input data-setting="groqApiKey" data-kind="text" type="password" autocomplete="off" placeholder="Loaded from .env if present" style="width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1.5px solid #cbd5e1; border-radius: 7px; font: 12.5px system-ui;" />
           </div>
         </div>
-
-        <!-- Connection Test Button & Status -->
-        <div style="margin-top: 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
-          <button type="button" id="btnTestAiConnection" class="btn secondary" style="background: #2563eb; color: #fff; font-weight: 600; padding: 7px 16px; border: none; border-radius: 6px; cursor: pointer;">
-            ⚡ Test AI Connection
-          </button>
-          <span id="aiTestStatus" style="font-size: 12.5px; font-weight: 600;"></span>
-        </div>
-      </section>
-      <!-- ═══ Search filters ═══ -->
-      <section class="card">
-        <div class="card-head">
-          <h2>Search filters</h2>
-          <p>What the extension asks LinkedIn for. These match the Preferences page in your dashboard.</p>
-        </div>
-
-        <div class="grid two">
-          <label class="field">
-            <span>Date posted</span>
-            <select data-setting="datePosted" data-kind="text" data-default="Past week">
-              <option value="Past 24 hours">Past 24 hours</option>
-              <option value="Past week">Past week</option>
-              <option value="Past month">Past month</option>
-              <option value="Any time">Any time</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>Sort by</span>
-            <select data-setting="sortBy" data-kind="text">
-              <option value="">No change</option>
-              <option value="Most recent">Most recent</option>
-              <option value="Most relevant">Most relevant</option>
-            </select>
-          </label>
-        </div>
-
-        <div class="field">
-          <span>Apply Types & Company Career Portals</span>
-          <div class="chips">
-            <label class="chip">
-              <input type="checkbox" data-setting="easyApplyOnly" data-kind="check" data-default="false" />
-              <span>Easy Apply jobs only (Skip external portals)</span>
-            </label>
-            <label class="chip">
-              <input type="checkbox" data-setting="autoApplyExternalPortals" data-kind="check" data-default="true" />
-              <span>Auto-Fill External Company Portals (Greenhouse, Lever, Workday, etc.)</span>
-            </label>
-            <label class="chip">
-              <input type="checkbox" data-setting="autoSubmitExternal" data-kind="check" data-default="false" />
-              <span>Auto-Submit External Portals (Uncheck to review before submit)</span>
-            </label>
-          </div>
-        </div>
-
-        <div class="field">
-          <span>Experience level</span>
-          <div class="chips" data-setting="experienceLevel" data-kind="chips">
-            <label class="chip"><input type="checkbox" value="Internship" /><span>Internship</span></label>
-            <label class="chip"><input type="checkbox" value="Entry level" /><span>Entry level</span></label>
-            <label class="chip"><input type="checkbox" value="Associate" checked /><span>Associate</span></label>
-            <label class="chip"><input type="checkbox" value="Mid-Senior level" checked /><span>Mid-Senior level</span></label>
-            <label class="chip"><input type="checkbox" value="Director" /><span>Director</span></label>
-            <label class="chip"><input type="checkbox" value="Executive" /><span>Executive</span></label>
-          </div>
-        </div>
-
-        <div class="field">
-          <span>Job type</span>
-          <div class="chips" data-setting="jobType" data-kind="chips">
-            <label class="chip"><input type="checkbox" value="Full-time" checked /><span>Full-time</span></label>
-            <label class="chip"><input type="checkbox" value="Part-time" /><span>Part-time</span></label>
-            <label class="chip"><input type="checkbox" value="Contract" /><span>Contract</span></label>
-            <label class="chip"><input type="checkbox" value="Temporary" /><span>Temporary</span></label>
-            <label class="chip"><input type="checkbox" value="Internship" /><span>Internship</span></label>
-          </div>
-        </div>
-
-        <div class="field">
-          <span>Work mode</span>
-          <div class="chips" data-setting="onSite" data-kind="chips">
-            <label class="chip"><input type="checkbox" value="Remote" checked /><span>Remote</span></label>
-            <label class="chip"><input type="checkbox" value="Hybrid" checked /><span>Hybrid</span></label>
-            <label class="chip"><input type="checkbox" value="On-site" /><span>On-site</span></label>
-          </div>
-        </div>
-
-        <label class="field">
-          <span>Job titles to search</span>
-          <textarea data-setting="searchTerms" data-kind="list" rows="3"
-            placeholder="Full Stack Developer, React Developer">Full Stack Developer, Software Engineer, Frontend Developer, React Developer, Next.js Developer, Node.js Developer</textarea>
-          <small>Separate with commas or new lines. The extension searches them one after another.</small>
-        </label>
-
-        <div class="grid two">
-          <label class="field">
-            <span>Search location</span>
-            <input id="searchLocationInput" data-setting="searchLocation" data-kind="text" type="text"
-              value="Pune, India" placeholder="Pune, India" />
-            <small>A place, not "Remote". Use Work mode above for remote jobs.</small>
-            <small id="geoStatus" class="geo-status" aria-live="polite"></small>
-          </label>
-          <label class="field">
-            <span>Salary filter</span>
-            <input data-setting="salary" data-kind="text" type="text" placeholder="$100,000+" />
-          </label>
-        </div>
-
-        <label class="field">
-          <span>Other locations</span>
-          <textarea data-setting="filterLocations" data-kind="list" rows="2"
-            placeholder="Pune, Mumbai, Bengaluru, Remote, Bengaluru">Pune, Mumbai, Bengaluru, Remote, Bengaluru</textarea>
-        </label>
-      </section>
-
-      <!-- ═══ Run behavior ═══ -->
-      <section class="card">
-        <div class="card-head">
-          <h2>Run behavior</h2>
-          <p>Live or Dry Run is switched in the panel on LinkedIn, next to Start.</p>
-        </div>
-
-        <div class="switches">
-          <label class="switch-row">
-            <span class="switch-text"><b>I accept the live auto-submit risk</b><small>Needed before the panel can submit
-                applications for real.</small></span>
-            <input class="switch" type="checkbox" data-setting="liveModeAcknowledged" data-kind="check" />
-          </label>
-          <label class="switch-row">
-            <span class="switch-text"><b>Pause at a question I can't answer</b><small>Asks you in the panel instead of
-                guessing.</small></span>
-            <input class="switch" type="checkbox" data-setting="pauseAtFailedQuestion" data-kind="check"
-              data-default="true" />
-          </label>
-          <label class="switch-row">
-            <span class="switch-text"><b>Continue after I answer</b><small>Picks the application back up as soon as you
-                answer.</small></span>
-            <input class="switch" type="checkbox" data-setting="autoResumeOnAnswer" data-kind="check"
-              data-default="true" />
-          </label>
-          <label class="switch-row">
-            <span class="switch-text"><b>Pause before submit</b><small>Stops on the last step so you can
-                review.</small></span>
-            <input class="switch" type="checkbox" data-setting="pauseBeforeSubmit" data-kind="check" />
-          </label>
-          <label class="switch-row">
-            <span class="switch-text"><b>Replace answers already on the form</b><small>Off keeps what LinkedIn
-                pre-filled.</small></span>
-            <input class="switch" type="checkbox" data-setting="overwritePreviousAnswers" data-kind="check" />
-          </label>
-          <label class="switch-row">
-            <span class="switch-text"><b>Follow the company after applying</b></span>
-            <input class="switch" type="checkbox" data-setting="followCompanies" data-kind="check" />
-          </label>
-          <label class="switch-row">
-            <span class="switch-text"><b>Block LinkedIn ad trackers</b><small>Less tracking and faster pages. Chrome
-                asks for permission once.</small></span>
-            <input id="blockLinkedInTrackers" class="switch" type="checkbox" />
-          </label>
-          <label class="switch-row">
-            <span class="switch-text"><b>Detailed logs</b><small>Only for troubleshooting.</small></span>
-            <input class="switch" type="checkbox" data-setting="debugMode" data-kind="check" />
-          </label>
-        </div>
-
-        <div class="grid three">
-          <label class="field">
-            <span>Applications per run</span>
-            <input data-setting="maxApplicationsPerRun" data-kind="number" data-default="1000000" data-min="1"
-              type="number" min="1" max="1000000" />
-          </label>
-          <label class="field">
-            <span>Skips per run</span>
-            <input data-setting="maxSkipsPerRun" data-kind="number" data-default="50" data-min="1" type="number" min="1"
-              max="500" />
-          </label>
-          <label class="field">
-            <span>Next job title after</span>
-            <input data-setting="switchNumber" data-kind="number" data-default="30" data-min="1" type="number" min="1"
-              max="300" />
-            <small>successful applications</small>
-          </label>
-        </div>
-
-        <div class="switches">
-          <label class="switch-row">
-            <span class="switch-text"><b>Keep running in cycles</b><small>Starts a new round when one
-                finishes.</small></span>
-            <input class="switch" type="checkbox" data-setting="runNonStop" data-kind="check" />
-          </label>
-          <label class="switch-row sub-row">
-            <span class="switch-text"><b>Alternate the sort each round</b></span>
-            <input class="switch" type="checkbox" data-setting="alternateSortBy" data-kind="check" />
-          </label>
-          <label class="switch-row sub-row">
-            <span class="switch-text"><b>Widen the date range each round</b></span>
-            <input class="switch" type="checkbox" data-setting="cycleDatePosted" data-kind="check" />
-          </label>
-          <label class="switch-row sub-row">
-            <span class="switch-text"><b>Stop widening at Past 24 hours</b></span>
-            <input class="switch" type="checkbox" data-setting="stopDateCycleAt24hr" data-kind="check"
-              data-default="true" />
-          </label>
-          <label class="switch-row sub-row">
-            <span class="switch-text"><b>Shuffle the job title order</b></span>
-            <input class="switch" type="checkbox" data-setting="randomizeSearchOrder" data-kind="check" />
-          </label>
+        <div style="margin-top: 10px; display: flex; gap: 8px; align-items: center;">
+          <button type="button" id="testAiBtn" style="padding: 8px 14px; background: #0f172a; color: #fff; border: 0; border-radius: 7px; font: 600 12px system-ui; cursor: pointer;">Test AI Connection</button>
+          <span id="aiTestStatus" style="font-size: 12px; color: #64748b;"></span>
         </div>
       </section>
 
-      <!-- ═══ Skip rules ═══ -->
-      <section class="card">
-        <div class="card-head">
-          <h2>Skip rules</h2>
-          <p>Jobs matching these are skipped, and the reason is shown in the panel's Skipped tab.</p>
-        </div>
+      <!-- Hidden essential engine settings -->
+      <input type="hidden" data-setting="yearsOfExperienceAnswer" data-kind="text" value="3.8" />
+      <input type="hidden" data-setting="strictExperienceBracket" data-kind="check" checked />
 
-        <label class="field">
-          <span>Blocked companies</span>
-          <textarea data-setting="blacklistedCompanies" data-kind="list" rows="2"
-            placeholder="Company A, Company B"></textarea>
-        </label>
-        <label class="field">
-          <span>Words to skip in the job title or description</span>
-          <textarea data-setting="badWords" data-kind="list" rows="2"
-            placeholder="staffing, internship, unpaid"></textarea>
-        </label>
-        <div class="grid two">
-          <label class="field">
-            <span>Skip if the company description has</span>
-            <textarea data-setting="aboutCompanyBadWords" data-kind="list" rows="2"
-              placeholder="staffing, recruiting"></textarea>
-          </label>
-          <label class="field">
-            <span>...unless it also has</span>
-            <textarea data-setting="aboutCompanyGoodWords" data-kind="list" rows="2"
-              placeholder="Robert Half, Dice"></textarea>
-          </label>
-        </div>
-      </section>
-
-      <!-- ═══ Advanced ═══ -->
-      <details class="card advanced">
-        <summary>
-          <h2>Advanced filters</h2>
-          <p>Rarely needed LinkedIn filters. Anything you set earlier is kept and shown here.</p>
-        </summary>
-
-        <div class="grid two">
-          <label class="field"><span>Companies</span><textarea data-setting="companies" data-kind="list" rows="2"
-              placeholder="Google, Amazon"></textarea></label>
-          <label class="field"><span>Job titles filter</span><textarea data-setting="jobTitles" data-kind="list"
-              rows="2" placeholder="Software Engineer">Full Stack Developer, Software Engineer, Frontend Developer, React Developer, Next.js Developer, Node.js Developer</textarea></label>
-          <label class="field"><span>Industry</span><textarea data-setting="industry" data-kind="list" rows="2"
-              placeholder="Software Development"></textarea></label>
-          <label class="field"><span>Job function</span><textarea data-setting="jobFunction" data-kind="list" rows="2"
-              placeholder="Engineering"></textarea></label>
-          <label class="field"><span>Benefits</span><textarea data-setting="benefits" data-kind="list" rows="2"
-              placeholder="Health insurance"></textarea></label>
-          <label class="field"><span>Commitments</span><textarea data-setting="commitments" data-kind="list" rows="2"
-              placeholder="Diversity and inclusion"></textarea></label>
-        </div>
-
-        <div class="chips">
-          <label class="chip"><input type="checkbox" data-setting="under10Applicants" data-kind="check" /><span>Under 10
-              applicants</span></label>
-          <label class="chip"><input type="checkbox" data-setting="inYourNetwork" data-kind="check" /><span>In your
-              network</span></label>
-          <label class="chip"><input type="checkbox" data-setting="fairChanceEmployer" data-kind="check" /><span>Fair
-              chance employer</span></label>
-          <label class="chip"><input type="checkbox" data-setting="didMasters" data-kind="check" /><span>I have a
-              Master's degree</span></label>
-          <label class="chip"><input type="checkbox" data-setting="securityClearance" data-kind="check" /><span>I have a
-              security clearance</span></label>
-        </div>
-
-        <label class="field narrow">
-          <span>My years of experience</span>
-          <input data-setting="currentExperience" data-kind="number" data-default="-1" type="number" min="-1"
-            max="50" />
-          <small>Jobs asking for more are skipped. -1 turns this off. Your dashboard fills this in.</small>
-        </label>
-      </details>
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px;">
+        <span id="saveStatus" style="font-size: 13px; font-weight: 700; color: #16a34a;"></span>
+        <button type="submit" style="padding: 10px 24px; background: #4f46e5; color: #ffffff; border: 0; border-radius: 8px; font: 700 13px system-ui; cursor: pointer; box-shadow: 0 2px 8px rgba(79,70,229,0.3);">
+          Save Settings
+        </button>
+      </div>
     </form>
+
+    <!-- ═══ Platform Shortcuts ═══ -->
+    <section class="card-section" style="padding: 14px 18px;">
+      <strong style="font-size: 12.5px; color: #1e293b; display: block; margin-bottom: 6px;">🚀 Open Supported Platforms:</strong>
+      <div class="platform-links-grid">
+        <a class="platform-btn" href="https://www.linkedin.com/jobs/" target="_blank">LinkedIn Jobs ↗</a>
+        <a class="platform-btn" href="https://www.naukri.com/" target="_blank">Naukri ↗</a>
+        <a class="platform-btn" href="https://in.indeed.com/" target="_blank">Indeed ↗</a>
+        <a class="platform-btn" href="https://www.upwork.com/" target="_blank">Upwork ↗</a>
+      </div>
+    </section>
   </main>
 
-  <div class="savebar">
-    <div class="savebar-inner">
-      <span id="status" role="status"></span>
-      <button type="submit" form="settings-form">Save settings</button>
-    </div>
-  </div>
-  <script src="../data/resumeProfile.js" onerror="this.onerror=null;this.src='../data/resumeProfile.example.js';"></script>
-  <script src="../data/envCredentials.js" onerror="this.onerror=null;this.src='../data/envCredentials.example.js';"></script>
   <script src="options.js"></script>
 </body>
 

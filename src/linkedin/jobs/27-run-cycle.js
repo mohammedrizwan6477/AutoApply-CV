@@ -947,23 +947,20 @@ async function trySendColdMessageToJobConnection(card, jobContext, settings) {
   const defaultTemplate = `Hi {firstName},\n\nI found your profile on LinkedIn via the job post for {jobTitle} at {company} and wanted to reach out to you directly.\n\nI'm {candidateName}, a {currentTitle} with {experiencePhrase} in {coreSkills}, and I have a strong interest in {careerInterest}.\n\nI'm actively looking for a new role and would love to be considered for any Full Stack or AI Engineer openings on your team. My resume is attached to my application, and my portfolio is linked below.\n\nCould we have a quick chat this week? I'd really appreciate the opportunity.\n\nPortfolio: {portfolioUrl}\nResume: {resumeUrl}\nGitHub: {githubUrl}\nLinkedIn: {linkedinUrl}\n\nThanks & Regards,\n{candidateName} | +{phoneCountryCode} {candidatePhone}\n{currentTitle} | {candidateEmail}`;
 
   const template = settings.coldMessageConnectionTemplate || defaultTemplate;
-  const candResume = settings.resumeUrl || "https://example.com/resume.pdf";
-  const candExpPhrase = settings.experiencePhrase || "3 years of experience";
-  const candSkills = settings.coreSkillsSummary || "PostgreSQL, MongoDB, Express.js, React.js, and Node.js";
-  const candInterest = settings.careerInterest || "AI engineering";
+  const candResume = settings.resumeUrl || "https://mrizwan-portfolio-dev.vercel.app";
+  const candExpPhrase = settings.experiencePhrase || "3 years 8 months of experience";
+  const candSkills = settings.coreSkillsSummary || "React.js, Next.js, TypeScript, Node.js, GraphQL, REST APIs, and PostgreSQL";
+  const candInterest = settings.careerInterest || "Full Stack and AI Engineering";
   const candTitle = settings.currentJobTitle || "Full Stack Developer";
-  const candName = settings.fullName || "Alex Morgan";
-  const candPhone = settings.phoneNumber || "9876543210";
+  const candName = settings.fullName || "Mohammed Rizwan";
+  const candPhone = settings.phoneNumber || "9960556477";
   const candCode = settings.phoneCountryCode || "91";
-  const candEmail = settings.contactEmail || "alex.morgan@example.com";
-  const candPortfolio = settings.websiteUrl || "https://alex-morgan.example.com";
-  const candLinkedin = settings.linkedinUrl || "https://www.linkedin.com/in/alex-morgan/";
-  const candGithub = settings.githubUrl || "https://github.com/alex-morgan";
+  const candEmail = settings.contactEmail || "mohammedrizwan6477@gmail.com";
+  const candPortfolio = settings.websiteUrl || "https://mrizwan-portfolio-dev.vercel.app";
+  const candLinkedin = settings.linkedinUrl || "https://linkedin.com/in/mohammedrizwan6477";
+  const candGithub = settings.githubUrl || "https://github.com/mohammedrizwan6477";
 
   const messageText = template
-    .replace(/3\.7\s*years/gi, "3 years")
-    .replace(/3\s*years\s*and\s*8\s*months/gi, "3 years")
-    .replace(/3\s*years\s*and\s*7\s*months/gi, "3 years")
     .replace(/\{firstName\}/gi, firstName)
     .replace(/\{fullName\}/gi, target.name)
     .replace(/\{company\}/gi, jobContext?.company || "your team")

@@ -48,10 +48,7 @@
       "resources": [
         "icons/*.png",
         "images/*.png",
-        "images/*.jpg",
-        "src/data/*",
-        ".env",
-        ".env.example"
+        "images/*.jpg"
       ],
       "matches": [
         "https://www.linkedin.com/*",

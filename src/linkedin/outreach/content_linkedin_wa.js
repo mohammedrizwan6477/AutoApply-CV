@@ -22,7 +22,7 @@
     filterJobSeekers: true,
     ignoreKeywords: [...CP_OW_DEFAULT_SKIP_KEYWORDS],           // skip posts that mention any of these
     autoScroll: true,
-    matchAllHiringPosts: true,
+    matchAllHiringPosts: false,
     removeSentPostFromFeed: false,// Keep all elements intact in feed
     hideNonWhatsAppPosts: false,  // Keep all posts visible in feed
     debugMode: true,

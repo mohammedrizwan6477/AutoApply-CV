@@ -154,8 +154,10 @@ function selectFallbackOption(options, contextLabel = "") {
     );
   });
 
-  // Default behavior: prefer YES when it's a classic yes/no question (except consent-like prompts).
-  if (!isConsent && yesOption && noOption) return yesOption;
+  // Prefer NO for sponsorship / criminal / US-citizenship style questions when we have no better answer.
+  const preferNo =
+    /\b(sponsor|visa|convict|felon|criminal|us citizen|united states citizen|security clearance)\b/i.test(contextLabel || "");
+  if (!isConsent && yesOption && noOption) return preferNo ? noOption : yesOption;
 
   if (isConsent) {
     const safeNo = cleaned.find((o) => {

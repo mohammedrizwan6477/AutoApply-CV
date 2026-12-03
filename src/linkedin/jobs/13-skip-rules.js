@@ -46,7 +46,22 @@ function shouldSkipByRules(card, settings) {
     };
   }
 
-  const candidateYears = Number(settings.yearsOfExperienceAnswer) || (Number(settings.currentExperience) >= 0 ? Number(settings.currentExperience) : 3);
+  const candidateYears = typeof parseCandidateExperience === "function" 
+    ? parseCandidateExperience(settings)
+    : (Number(settings.yearsOfExperienceAnswer) || (Number(settings.currentExperience) >= 0 ? Number(settings.currentExperience) : 3));
+
+  // Quick experience check from card text (e.g. "1-3 yrs", "Senior", "Associate", "Entry level")
+  const cardText = card.innerText || "";
+  const cardExpRange = typeof extractJobExperienceRange === "function" ? extractJobExperienceRange(cardText, titleRaw || title) : null;
+  const cardExpEval = typeof evaluateExperienceMatch === "function" ? evaluateExperienceMatch(candidateYears, cardExpRange, titleRaw || title, settings) : null;
+  if (cardExpEval && !cardExpEval.match) {
+    return {
+      skip: true,
+      reasonCode: "EXPERIENCE_MISMATCH",
+      reason: cardExpEval.reason
+    };
+  }
+
   if (candidateYears < 3 && /\b(senior|sr\.?|lead|principal|architect|manager|director|head|staff)\b/i.test(titleRaw || title)) {
     return {
       skip: true,
@@ -54,7 +69,7 @@ function shouldSkipByRules(card, settings) {
       reason: `Senior role ("${titleRaw || title}"), you have ${candidateYears} years experience`
     };
   }
-  if (candidateYears >= 4 && /\b(intern|internship|fresher|trainee)\b/i.test(titleRaw || title)) {
+  if (candidateYears >= 3.5 && /\b(intern|internship|fresher|trainee)\b/i.test(titleRaw || title)) {
     return {
       skip: true,
       reasonCode: "FRESHER_ROLE_MISMATCH",
@@ -208,6 +223,31 @@ async function waitForDetailPaneRefresh(cardMeta, previousContext = {}, timeoutM
   return snapshot;
 }
 
+function getLinkedInPlatformJobSkills() {
+  const elements = Array.from(document.querySelectorAll([
+    ".job-details-preferences-and-skills button",
+    ".job-details-preferences-and-skills [class*='skill']",
+    "button[aria-label*='skills']",
+    "button[aria-label*='Skills']",
+    "a[href*='/skills/']",
+    ".job-details-skill-match-status",
+    "[data-skill-name]",
+    ".jobs-unified-top-card__job-insight"
+  ].join(",")));
+  const skills = elements.map(e => e.textContent.replace(/^(Skills:|\+?\d+\s*more|Match|Add)/i, "").trim()).filter(s => s.length >= 2 && s.length <= 40);
+  return skills.join(" ");
+}
+
+function getLinkedInPlatformJobExperience() {
+  const elements = Array.from(document.querySelectorAll([
+    ".jobs-unified-top-card__job-insight",
+    ".job-details-jobs-unified-top-card__job-insight",
+    ".description__job-criteria-list",
+    ".description__job-criteria-item"
+  ].join(",")));
+  return elements.map(e => e.textContent.trim()).filter(Boolean).join(" ");
+}
+
 function shouldSkipByDescription(description, settings) {
   const text = normalizeLabel(description);
   if (!text) return { skip: false, reasonCode: "", reason: "" };
@@ -228,75 +268,32 @@ function shouldSkipByDescription(description, settings) {
     };
   }
 
-  const candidateYears = Number(settings.yearsOfExperienceAnswer) || (Number(settings.currentExperience) >= 0 ? Number(settings.currentExperience) : 3);
-  if (Number.isFinite(candidateYears) && candidateYears >= 0) {
-    const required = extractYearsOfExperience(text);
-    if (required > 0) {
-      const allowed = candidateYears + (settings.didMasters ? 2 : 0);
-      if (required > allowed) {
-        return {
-          skip: true,
-          reasonCode: "EXPERIENCE_TOO_HIGH",
-          reason: `Required experience ${required} > allowed ${allowed}`
-        };
-      }
-    }
+  const candidateYears = typeof parseCandidateExperience === "function"
+    ? parseCandidateExperience(settings)
+    : (Number(settings.yearsOfExperienceAnswer) || (Number(settings.currentExperience) >= 0 ? Number(settings.currentExperience) : 2));
+
+  // 1. Unified Experience Bracket & Seniority Evaluation from Platform Experience Section
+  const title = getDetailPaneTitleText ? getDetailPaneTitleText() : "";
+  const platformExpText = `${title} ${getLinkedInPlatformJobExperience()} ${text}`;
+  const expRange = typeof extractJobExperienceRange === "function" ? extractJobExperienceRange(platformExpText, title) : null;
+  const expEval = typeof evaluateExperienceMatch === "function" ? evaluateExperienceMatch(candidateYears, expRange, title, settings) : null;
+  if (expEval && !expEval.match) {
+    return {
+      skip: true,
+      reasonCode: "EXPERIENCE_MISMATCH",
+      reason: expEval.reason
+    };
   }
 
-  // Conflicting Domain Rejection: If the job description is predominantly focused on an unrelated
-  // or specialized tech stack (e.g. PHP, Java/Spring, .NET, Salesforce, SAP, QA, Non-tech) and does not
-  // ask for candidate's core stack (React, Next.js, Node.js, TypeScript), skip it immediately!
-  const CONFLICTING_TECH_DOMAINS = [
-    { name: "PHP / WordPress", regex: /\b(php\s+developer|laravel|wordpress|woocommerce|drupal|joomla|magento|codeigniter|symfony)\b/i },
-    { name: "Java / Spring Boot", regex: /\b(java\s+(?:developer|engineer|fullstack|backend)|spring\s*boot|hibernate|j2ee|core\s+java|java\s*8|java\s*11|java\s*17)\b/i },
-    { name: "C# / .NET", regex: /\b(c#|\.net\s+developer|dotnet|asp\.net|aspnet|entity\s+framework)\b/i },
-    { name: "C / C++ / Embedded", regex: /\b(c\+\+|embedded\s+c|microcontroller|firmware\s+developer)\b/i },
-    { name: "Ruby on Rails", regex: /\b(ruby|rails|ruby\s+on\s+rails)\b/i },
-    { name: "Salesforce / SAP", regex: /\b(salesforce|apex|visualforce|sap\s+abap|abap|servicenow\s+developer)\b/i },
-    { name: "Native Mobile (Swift / Kotlin / Flutter)", regex: /\b(swift|swiftui|kotlin|flutter|dart|objective-c|xcode|android\s+studio)\b/i },
-    { name: "QA / Testing Only", regex: /\b(manual\s+tester|qa\s+tester|automation\s+tester|selenium|appium|cypress\s+tester|sdet)\b/i },
-    { name: "Non-Engineering Role", regex: /\b(graphic\s+designer|digital\s+marketing|seo\s+specialist|content\s+writer|telecaller|bpo|inside\s+sales|recruiter|hr\s+executive|accountant)\b/i }
-  ];
-
-  const hasCandidateCoreStack = /\b(react|react\.js|reactjs|next\.js|nextjs|node|node\.js|nodejs|typescript|javascript|full\s*stack|fullstack|mern|frontend|front-end|express|graphql|postgresql|postgres|mongodb|fastapi)\b/i.test(text);
-
-  for (const domain of CONFLICTING_TECH_DOMAINS) {
-    if (domain.regex.test(text) && !hasCandidateCoreStack) {
-      return {
-        skip: true,
-        reasonCode: "CONFLICTING_TECH_DOMAIN",
-        reason: `Job requires ${domain.name}, which is outside your resume tech stack`
-      };
-    }
-  }
-
-  // Strict Skill Matching: Job description must match candidate's core stack or developer roles
-  const userSkills = parseListSetting(settings?.skills);
-  const GENERIC_UTILITIES = new Set([
-    "git", "github", "gitlab", "html", "html5", "css", "css3", "sql", "agile", "scrum",
-    "jira", "postman", "rest", "rest apis", "rest api", "api testing", "testing",
-    "performance optimization", "web accessibility"
-  ]);
-
-  const coreSkills = userSkills.filter((s) => !GENERIC_UTILITIES.has(normalizeLabel(s)));
-  const skillsToCheck = coreSkills.length > 0 ? coreSkills : userSkills;
-
-  if (skillsToCheck.length > 0) {
-    const hasMatchingSkill = skillsToCheck.some((skill) => {
-      const s = normalizeLabel(skill);
-      if (!s || s.length < 2) return false;
-      const escaped = s.replace(/[+*?^$.()|[\]{}\\]/g, "\\$&");
-      const regex = new RegExp(`(?:^|[\\s,;:.()/\\[\\]{}"'-])${escaped}(?:$|[\\s,;:.()/\\[\\]{}"'-])`, "i");
-      return regex.test(text);
-    });
-
-    const hasMatchingRole = /\b(full\s*stack|fullstack|frontend|front-end|software\s*engineer|web\s*developer|react|next\.js|node|typescript|javascript|mern)\b/i.test(text);
-
-    if (!hasMatchingSkill && !hasMatchingRole) {
+  // 2. Strict Skill Matching from Platform Skills Section & Job Content
+  if (settings.matchResumeOnly !== false) {
+    const platformSkillsText = `${getLinkedInPlatformJobSkills()} ${text}`;
+    const skillEval = typeof evaluateSkillMatch === "function" ? evaluateSkillMatch(platformSkillsText, settings) : null;
+    if (skillEval && !skillEval.match) {
       return {
         skip: true,
         reasonCode: "SKILL_MISMATCH",
-        reason: `Job description does not match any of your core skills (${skillsToCheck.slice(0, 5).join(", ")})`
+        reason: skillEval.reason
       };
     }
   }

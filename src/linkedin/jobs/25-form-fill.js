@@ -177,12 +177,26 @@ function getStructuredTextFallback(label, settings) {
     return String(settings.postalCode || "").trim();
   }
   if (l.includes("state") || l.includes("province") || l.includes("region")) {
-    return String(settings.stateRegion || "").trim();
+    return String(settings.stateRegion || "Maharashtra").trim();
+  }
+  if (l.includes("preferred") && (l.includes("city") || l.includes("location") || l.includes("cities"))) {
+    return typeof getPreferredLocationsAnswer === "function" ? getPreferredLocationsAnswer(settings) : "Pune, Mumbai, Hyderabad, Bengaluru, Remote";
+  }
+  if (l.includes("city") || l.includes("current location")) {
+    return normalizeCityAnswer(settings.currentCity, currentJobContext?.workLocation) || settings.currentCity || "Pune";
   }
 
-  // Gender
+  // Gender / DOB / age
   if (l.includes("gender") || l.includes("sex")) {
     return String(settings.gender || "Male").trim();
+  }
+  if (/\b(date of birth|dob|birth date)\b/.test(l)) {
+    const dob = String(settings.dateOfBirth || "").trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
+      const [y, m, d] = dob.split("-");
+      return `${d}/${m}/${y}`;
+    }
+    return dob;
   }
 
   if (
@@ -210,7 +224,7 @@ function getStructuredTextFallback(label, settings) {
     return "LinkedIn";
   }
 
-  if (l.includes("desired compensation") || l.includes("desired salary") || l.includes("desired pay")) {
+  if (l.includes("desired compensation") || l.includes("desired salary") || l.includes("desired pay") || l.includes("expected ctc") || l.includes("current ctc")) {
     return getSalaryAnswer(l, settings) || "Negotiable";
   }
 
@@ -219,13 +233,12 @@ function getStructuredTextFallback(label, settings) {
     l.includes("available to start") ||
     l.includes("start working")
   ) {
-    const noticeDays = normalizeNumberString(settings.noticePeriodDays);
-    if (noticeDays) {
-      const n = Number(noticeDays);
-      if (Number.isFinite(n) && n <= 7) return "Immediately";
-      return `${noticeDays} days`;
-    }
-    return "Immediately";
+    const noticeDays = settings.noticePeriodDays === 0 || settings.noticePeriodDays === "0"
+      ? "0"
+      : normalizeNumberString(settings.noticePeriodDays) || "0";
+    const n = Number(noticeDays);
+    if (Number.isFinite(n) && n <= 7) return "Immediately";
+    return `${noticeDays} days`;
   }
 
   if (
@@ -235,7 +248,13 @@ function getStructuredTextFallback(label, settings) {
     l.includes("about yourself") ||
     l.includes("bio")
   ) {
-    return String(settings.linkedinSummary || settings.coverLetter || settings.screeningAnswers?.["description"] || "").trim();
+    return String(
+      settings.linkedinSummary ||
+        settings.professionalSummary ||
+        settings.coverLetter ||
+        settings.screeningAnswers?.["description"] ||
+        ""
+    ).trim();
   }
 
   return "";
@@ -260,6 +279,11 @@ function shouldUseNumericFallbackForTextInput(label, textInput) {
 
 function getSelectRuleAnswer(label, settings, optionsForMatch, currentOptionText = "") {
   const l = normalizeLabel(label);
+  const yearsNum =
+    parseFloat(String(settings.yearsOfExperienceAnswer || "").replace(/[^0-9.]/g, "")) ||
+    (Number(settings.currentExperience) >= 0 ? Number(settings.currentExperience) : 3.8);
+  const years = String(yearsNum);
+
   if (l.includes("email") && !isMarketingConsentQuestion(l)) {
     return optionsForMatch.find((o) => String(o.text || "").includes("@"))?.text || settings.contactEmail || "";
   }
@@ -276,20 +300,34 @@ function getSelectRuleAnswer(label, settings, optionsForMatch, currentOptionText
     if (!isPlaceholderOptionText(currentOptionText || "")) return currentOptionText;
     return settings.phoneNumber || "";
   }
-  if (l.includes("visa") || l.includes("sponsorship")) return String(settings.requireVisa || "No").trim();
+  if ((l.includes("visa") && l.includes("sponsor")) || l.includes("require sponsorship") || l.includes("need sponsorship")) {
+    return String(settings.requireVisa || settings.requiresSponsorship || "No").trim() || "No";
+  }
+  if (l.includes("citizenship") || (l.includes("citizen") && !l.includes("application"))) {
+    if (/\b(united states|u\.?s\.?a?|american)\b/.test(l)) return String(settings.usCitizenship || "No").trim() || "No";
+    if (/\b(india|indian)\b/.test(l)) return "Yes";
+    return String(settings.nationality || "Indian").trim() || "Indian";
+  }
   if (
-    l.includes("citizenship") ||
     l.includes("employment eligibility") ||
     l.includes("work authorization") ||
     (l.includes("authorized") && l.includes("work")) ||
     l.includes("legally authorized") ||
-    l.includes("eligible to work")
+    l.includes("eligible to work") ||
+    l.includes("right to work")
   ) {
-    return String(settings.usCitizenship || "Yes").trim();
+    const auth = typeof getWorkAuthorizationAnswer === "function" ? getWorkAuthorizationAnswer(l, settings) : "Yes";
+    const best = selectBestOption(optionsForMatch, auth);
+    return best?.text || auth;
   }
 
   // Foreign / Unmatched skill check: candidate strictly does not work with these stacks
-  if (/\b(php|laravel|wordpress|java\b|spring|c#|\.net|dotnet|c\+\+|ruby|rails|salesforce|sap|swift|kotlin|flutter|golang|rust)\b/i.test(l)) {
+  const unmatched = typeof findUnmatchedSkillInQuestion === "function" ? findUnmatchedSkillInQuestion(label, settings) : null;
+  if (
+    unmatched ||
+    (/\b(php|laravel|wordpress|java\b|spring|c#|\.net|dotnet|c\+\+|ruby|rails|salesforce|sap|swift|kotlin|flutter|golang|rust)\b/i.test(l) &&
+      !/\b(javascript|react\s*native)\b/i.test(l))
+  ) {
     if (l.includes("experience") || l.includes("year") || l.includes("how many") || l.includes("count")) {
       const zeroOpt = optionsForMatch.find((o) => {
         const t = normalizeLabel(o.text || "");
@@ -298,31 +336,44 @@ function getSelectRuleAnswer(label, settings, optionsForMatch, currentOptionText
       if (zeroOpt) return zeroOpt.text;
       return "0";
     }
-    const noOpt = optionsForMatch.find((o) => normalizeLabel(o.text || "").startsWith("no"));
+    const noOpt = optionsForMatch.find((o) => {
+      const t = normalizeLabel(o.text || "");
+      return t === "no" || t.startsWith("no ") || t.includes("none");
+    });
     if (noOpt) return noOpt.text;
     return "No";
   }
 
   // Experience with skill or overall experience
   if (l.includes("experience") || l.includes("how many years") || l.includes("years of work")) {
-    const years = String(settings.yearsOfExperienceAnswer || (Number(settings.currentExperience) >= 0 ? Number(settings.currentExperience) : 4));
     const matched = optionsForMatch.find((o) => {
       const t = normalizeLabel(o.text || "");
       if (t === years || t.startsWith(years + " ") || t.includes(" " + years + " ") || t.includes(years + "+")) return true;
-      const range = t.match(/(\d+)\s*[-to–]\s*(\d+)/);
-      if (range && Number(years) >= Number(range[1]) && Number(years) <= Number(range[2])) return true;
+      const n = Number(years);
+      if (t.includes("3+") && n >= 3 && n < 5) return true;
+      if (t.includes("4+") && n >= 4) return true;
+      const range = t.match(/(\d+(?:\.\d+)?)\s*[-to–]\s*(\d+(?:\.\d+)?)/);
+      if (range && n >= Number(range[1]) && n <= Number(range[2])) return true;
       return false;
     });
     if (matched) return matched.text;
     return years;
   }
 
-  // Education level
+  // Education level — match the candidate's actual degree, not the first "bachelor/graduate" option
   if (l.includes("education") || l.includes("degree") || l.includes("qualification") || l.includes("highest level of education")) {
     const edu = String(settings.educationLevel || "Bachelor's Degree").trim();
+    const best = selectBestOption(optionsForMatch, edu);
+    if (best) return best.text;
+    const eduNorm = normalizeLabel(edu);
     const matched = optionsForMatch.find((o) => {
       const t = normalizeLabel(o.text || "");
-      return t.includes("bachelor") || t.includes("graduate") || t.includes("undergraduate") || t.includes("degree");
+      if (eduNorm.includes("bachelor") || eduNorm.includes("b.com") || eduNorm.includes("undergrad")) {
+        return t.includes("bachelor") || t.includes("undergraduate") || t.includes("bachelors") || t.includes("b.com") || t.includes("graduate");
+      }
+      if (eduNorm.includes("master")) return t.includes("master") || t.includes("postgraduate") || t.includes("pg");
+      if (eduNorm.includes("diploma")) return t.includes("diploma") || t.includes("post graduate") || t.includes("pg");
+      return false;
     });
     if (matched) return matched.text;
     return edu;
@@ -331,6 +382,8 @@ function getSelectRuleAnswer(label, settings, optionsForMatch, currentOptionText
   // Language & English
   if (l.includes("english") || l.includes("language") || l.includes("proficiency") || l.includes("fluent")) {
     const prof = String(settings.englishProficiency || "Professional").trim();
+    const best = selectBestOption(optionsForMatch, prof);
+    if (best) return best.text;
     const matched = optionsForMatch.find((o) => {
       const t = normalizeLabel(o.text || "");
       return t.includes("professional") || t.includes("fluent") || t.includes("native") || t.includes("advanced");
@@ -340,9 +393,23 @@ function getSelectRuleAnswer(label, settings, optionsForMatch, currentOptionText
   }
 
   // Commute, Relocation & Work Mode
-  if (l.includes("relocate") || l.includes("relocation") || l.includes("move")) return "Yes";
-  if (l.includes("commute") || l.includes("travel") || l.includes("on-site") || l.includes("onsite") || l.includes("hybrid") || l.includes("in-person")) return "Yes";
-  if (l.includes("notice") || l.includes("start date") || l.includes("available immediately") || l.includes("immediate")) return "Immediately";
+  if (l.includes("relocate") || l.includes("relocation") || l.includes("move")) {
+    return String(settings.openToRelocation || settings.screeningAnswers?.comfortable_relocation || "Yes").trim() || "Yes";
+  }
+  if (l.includes("commute") || l.includes("travel") || l.includes("on-site") || l.includes("onsite") || l.includes("hybrid") || l.includes("in-person")) {
+    return "Yes";
+  }
+  if (l.includes("notice") || l.includes("start date") || l.includes("available immediately") || l.includes("immediate")) {
+    const noticeDays = String(settings.noticePeriodDays ?? "0");
+    if (noticeDays === "0" || Number(noticeDays) <= 7) {
+      const imm = optionsForMatch.find((o) => /immediate|0\s*[-–]?\s*15|serving|available/i.test(o.text || ""));
+      return imm?.text || "Immediately";
+    }
+    return `${noticeDays} days`;
+  }
+  if (/\bserving notice\b/.test(l)) {
+    return String(settings.servingNoticePeriod || (String(settings.noticePeriodDays) === "0" ? "No" : "Yes")).trim();
+  }
 
   // Background check & licenses
   if (l.includes("background check") || l.includes("drug test") || l.includes("driver") || l.includes("license")) return "Yes";
@@ -365,15 +432,22 @@ function getSelectRuleAnswer(label, settings, optionsForMatch, currentOptionText
     return getSalaryAnswer(l, settings);
   }
   if (l.includes("country")) return String(settings.country || "India").trim();
-  if (l.includes("state") || l.includes("province")) return String(settings.stateRegion || "Karnataka").trim();
-  if (l.includes("city")) return normalizeCityAnswer(settings.currentCity, currentJobContext.workLocation) || settings.currentCity || "Bengaluru";
+  if (l.includes("state") || l.includes("province")) return String(settings.stateRegion || "Maharashtra").trim();
+  if (l.includes("city")) {
+    return normalizeCityAnswer(settings.currentCity, currentJobContext?.workLocation) || settings.currentCity || "Pune";
+  }
   if (l.includes("location")) {
-    return String(currentJobContext.workLocation || "").trim() || normalizeCityAnswer(settings.currentCity, currentJobContext.workLocation) || settings.currentCity || "Bengaluru";
+    return (
+      normalizeCityAnswer(settings.currentCity, currentJobContext?.workLocation) ||
+      settings.currentCity ||
+      "Pune"
+    );
   }
 
-  // Yes / No screening questions
+  // Yes / No screening questions — never default Yes for sponsorship / criminal / clearance negatives
   if (/^(are you|do you|have you|can you|will you|would you)\b/i.test(l)) {
-    if (/\b(convict|felon|crime|criminal|terminated|fired)\b/i.test(l)) return "No";
+    if (/\b(convict|felon|crime|criminal|terminated|fired|sponsor|visa)\b/i.test(l)) return "No";
+    if (/\b(us citizen|united states citizen|american citizen)\b/i.test(l)) return String(settings.usCitizenship || "No").trim() || "No";
     return "Yes";
   }
 
@@ -639,7 +713,17 @@ async function fillQuestionBlock(block, settings) {
 
   const unmatched = typeof findUnmatchedSkillInQuestion === "function" ? findUnmatchedSkillInQuestion(labelRaw || label, settings) : null;
   if (unmatched) {
-    await logLine(`Unmatched skill question detected: "${labelRaw}" (${unmatched}). Not filling field.`, "warn");
+    // Fill 0 / No instead of leaving blank — LinkedIn treats empty required skill fields as errors.
+    const q = detectQuestionType(block);
+    const zeroOrNo = q.type === "number" || /\b(year|how many|how long|level|count)\b/i.test(label) ? "0" : "No";
+    await logLine(`Unmatched skill "${unmatched}" → answering ${zeroOrNo} for: ${String(labelRaw).slice(0, 60)}`, "warn");
+    if (["select", "radio", "checkbox", "text", "number", "textarea"].includes(q.type)) {
+      const changed = await applyEngineAnswer(block, q, zeroOrNo, settings);
+      if (changed) {
+        markEngineAnswer(block, q, { value: zeroOrNo, source: "rule" }, readTriedAnswers(block));
+        return true;
+      }
+    }
     return false;
   }
   {

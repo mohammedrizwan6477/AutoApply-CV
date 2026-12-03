@@ -34,6 +34,136 @@
   let liveSubmit = true;
   let cachedSettings = null;
 
+  async function askAiAnswer(question, questionType = "text", options = [], jobContext = {}) {
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage({
+          type: "CP_AI_ANSWER",
+          question,
+          questionType,
+          options,
+          jobContext
+        }, (res) => {
+          if (chrome.runtime?.lastError || !res?.ok) {
+            resolve("");
+          } else {
+            resolve(res.answer || "");
+          }
+        });
+      } catch {
+        resolve("");
+      }
+    });
+  }
+
+  // ── Unified Experience & Skill Matcher ──────────────────────────────────────
+  const MP_GENERIC_SKILLS = new Set([
+    "git", "github", "gitlab", "html", "html5", "css", "css3", "sql", "agile", "scrum",
+    "jira", "postman", "rest", "rest apis", "rest api", "api testing", "testing",
+    "performance optimization", "web accessibility", "communication", "team player"
+  ]);
+
+  const MP_CONFLICTING_DOMAINS = [
+    { name: "PHP / WordPress", regex: /\b(php\s+developer|laravel|wordpress|woocommerce|drupal|joomla|magento|codeigniter|symfony)\b/i },
+    { name: "Java / Spring Boot", regex: /\b(java\s+(?:developer|engineer|fullstack|backend)|spring\s*boot|hibernate|j2ee|core\s+java)\b/i },
+    { name: "C# / .NET", regex: /\b(c#|\.net\s+developer|dotnet|asp\.net|aspnet|entity\s+framework)\b/i },
+    { name: "C / C++ / Embedded", regex: /\b(c\+\+|embedded\s+c|microcontroller|firmware\s+developer)\b/i },
+    { name: "Ruby on Rails", regex: /\b(ruby|rails|ruby\s+on\s+rails)\b/i },
+    { name: "Salesforce / SAP", regex: /\b(salesforce|apex|visualforce|sap\s+abap|abap|servicenow\s+developer)\b/i },
+    { name: "Native Mobile", regex: /\b(swift|swiftui|kotlin|flutter|dart|objective-c|xcode|android\s+studio)\b/i },
+    { name: "QA / Testing Only", regex: /\b(manual\s+tester|qa\s+tester|automation\s+tester|selenium|appium|cypress\s+tester|sdet)\b/i },
+    { name: "Non-Engineering Role", regex: /\b(graphic\s+designer|digital\s+marketing|seo\s+specialist|content\s+writer|telecaller|bpo|inside\s+sales|recruiter|hr\s+executive|accountant)\b/i }
+  ];
+
+  function mpParseCandidateExp(s) {
+    let exp = parseFloat(String(s?.yearsOfExperienceAnswer || "").replace(/[^0-9.]/g, ""));
+    if (!Number.isFinite(exp) || exp < 0) exp = Number(s?.currentExperience);
+    return Number.isFinite(exp) && exp >= 0 ? exp : 3;
+  }
+
+  function mpExtractJobExpRange(text, title = "") {
+    const fullText = `${title}\n${text || ""}`;
+    const rangeMatches = [...fullText.matchAll(/(?:experience|exp|work\s+exp)?\s*[:\-]?\s*(\d{1,2}(?:\.\d+)?)\s*(?:-|–|to|\s+to\s+)\s*(\d{1,2}(?:\.\d+)?)\s*(?:\+)?\s*(?:years?|yrs?)/gi)];
+    if (rangeMatches.length > 0) {
+      const mins = rangeMatches.map(m => parseFloat(m[1])).filter(n => Number.isFinite(n) && n >= 0 && n <= 30);
+      const maxs = rangeMatches.map(m => parseFloat(m[2])).filter(n => Number.isFinite(n) && n >= 0 && n <= 30);
+      if (mins.length && maxs.length) return { min: Math.min(...mins), max: Math.max(...maxs) };
+    }
+    const plusMatches = [...fullText.matchAll(/(?:min(?:imum)?|at\s*least|requir(?:es?|ing)|with)?\s*(\d{1,2}(?:\.\d+)?)\s*(?:\+|plus)\s*(?:years?|yrs?)(?:\s+(?:of\s+)?(?:work\s+)?experience)?/gi)];
+    if (plusMatches.length > 0) {
+      const vals = plusMatches.map(m => parseFloat(m[1])).filter(n => Number.isFinite(n) && n >= 0 && n <= 30);
+      if (vals.length) return { min: Math.min(...vals), max: Math.min(...vals) + 3 };
+    }
+    if (/\b(intern|internship|fresher|trainee)\b/i.test(title)) return { min: 0, max: 1 };
+    if (/\b(junior|jr\.?|entry\s*level|associate)\b/i.test(title)) return { min: 0, max: 2 };
+    if (/\b(lead|principal|architect|director|staff)\b/i.test(title)) return { min: 6, max: 20 };
+    if (/\b(senior|sr\.?)\b/i.test(title)) return { min: 4, max: 12 };
+    return null;
+  }
+
+  function mpEvalExperienceMatch(candidateYears, expRange, title = "", s = {}) {
+    if (!Number.isFinite(candidateYears) || candidateYears < 0) return { match: true };
+    if (candidateYears < 2 && /\b(senior|sr\.?|lead|principal|architect|manager|director|head|staff)\b/i.test(title)) {
+      return { match: false, reason: `Senior role ("${title}"), you have ${candidateYears} year(s) exp` };
+    }
+    if (candidateYears < 3 && /\b(lead|principal|architect|director|staff)\b/i.test(title)) {
+      return { match: false, reason: `Lead/Staff role ("${title}"), you have ${candidateYears} yrs exp` };
+    }
+    if (candidateYears >= 2.5 && /\b(intern|internship|fresher|trainee)\b/i.test(title)) {
+      return { match: false, reason: `Intern/Fresher role ("${title}"), you have ${candidateYears} yrs exp` };
+    }
+    if (!expRange) return { match: true };
+
+    const minRequired = expRange.min;
+    const maxRequired = expRange.max;
+    const maxCandidateReach = candidateYears + (s?.didMasters ? 1.5 : 0) + 0.6;
+
+    if (minRequired != null && minRequired > maxCandidateReach) {
+      return { match: false, reason: `Requires ${minRequired}+ years (you have ${candidateYears} yrs)` };
+    }
+    if (maxRequired != null && maxRequired <= 1 && candidateYears >= 3) {
+      return { match: false, reason: `Entry level 0-${maxRequired} yrs (you have ${candidateYears} yrs)` };
+    }
+    return { match: true };
+  }
+
+  function mpEvalSkillMatch(haystackText, s = {}) {
+    const text = String(haystackText || "").toLowerCase();
+    if (!text) return { match: true };
+
+    let userSkills = [];
+    if (Array.isArray(s?.skills)) userSkills = s.skills;
+    else if (typeof s?.skills === "string") userSkills = s.skills.split(/[,\n]/).map(x => x.trim()).filter(Boolean);
+
+    const core = userSkills.filter(x => !MP_GENERIC_SKILLS.has(x.toLowerCase().trim()));
+    const skillsToCheck = core.length > 0 ? core : userSkills;
+    if (!skillsToCheck.length) return { match: true };
+
+    const matched = [];
+    for (const skill of skillsToCheck) {
+      const sk = skill.toLowerCase().trim();
+      if (!sk || sk.length < 2) continue;
+      const esc = sk.replace(/[+*?^$.()|[\]{}\\]/g, "\\$&");
+      const reg = new RegExp(`(?:^|[\\s,;:.()/\\[\\]{}"'-])${esc}(?:$|[\\s,;:.()/\\[\\]{}"'-])`, "i");
+      if (reg.test(text)) matched.push(skill);
+    }
+
+    for (const d of MP_CONFLICTING_DOMAINS) {
+      if (d.regex.test(text)) {
+        const hasD = skillsToCheck.some(x => d.regex.test(x));
+        if (!hasD && matched.length < 2) {
+          return { match: false, reason: `Requires ${d.name}, outside your platform profile skills` };
+        }
+      }
+    }
+
+    if (matched.length === 0) {
+      return { match: false, reason: `Platform job skills do not match any of your skills (${skillsToCheck.slice(0, 4).join(", ")})` };
+    }
+    return { match: true, matchedSkills: matched };
+  }
+
+
   function sleep(ms) {
     return new Promise((res) => setTimeout(res, ms));
   }
@@ -129,28 +259,41 @@
     const root = modal || document;
     let count = 0;
 
-    const email = s.contactEmail || "alex.morgan@example.com";
-    const fullName = s.fullName || "Alex Morgan";
-    const firstName = s.firstName || "Alex";
-    const lastName = s.lastName || "Morgan";
-    const phone = s.phoneNumber || "9876543210";
-    const city = s.currentCity || "Bengaluru";
-    const state = s.stateRegion || "Karnataka";
-    const postalCode = s.postalCode || "560001";
+    const email = s.contactEmail || "";
+    const fullName = s.fullName || "";
+    const firstName = s.firstName || (s.fullName ? s.fullName.split(" ")[0] : "");
+    const lastName = s.lastName || (s.fullName ? s.fullName.split(" ").slice(1).join(" ") : "");
+    const phoneDigits = String(s.phoneNumber || "").replace(/\D/g, "");
+    const phoneCode = String(s.phoneCountryCode || "91").replace(/\D/g, "") || "91";
+    const phoneE164 = phoneDigits ? `+${phoneCode}${phoneDigits}` : "";
+    const city = s.currentCity || "";
+    const state = s.stateRegion || "";
+    const postalCode = s.postalCode || "";
     const country = s.country || "India";
-    const address = s.streetAddress || "Bengaluru, Karnataka";
-    const linkedin = s.linkedinUrl || "https://www.linkedin.com/in/alex-morgan/";
-    const github = s.githubUrl || "https://github.com/alex-morgan";
-    const website = s.websiteUrl || "https://alex-morgan.example.com";
-    const employer = s.recentEmployer || "Example Tech Solutions Pvt Ltd";
-    const title = s.currentJobTitle || "Full Stack Developer";
-    const expYears = String(s.yearsOfExperienceAnswer || "3");
+    const address = s.streetAddress || "";
+    const linkedin = s.linkedinUrl || "";
+    const github = s.githubUrl || "";
+    const website = s.websiteUrl || "";
+    const employer = s.recentEmployer || "";
+    const title = s.currentJobTitle || "";
+    const expYears = String(s.yearsOfExperienceAnswer || s.currentExperience || "2");
     const currentCtc = s.currentCtc || "800000";
-    const expectedCtc = s.desiredSalary || "800000";
-    const noticePeriod = s.noticePeriodDays || "0";
-    const lwd = s.lastWorkingDate || "Immediate";
-    const dob = s.dateOfBirth || "1998-01-01";
+    const expectedCtc = s.desiredSalary || "900000";
+    const noticePeriod = s.noticePeriodDays ?? "0";
+    const servingNotice = String(s.servingNoticePeriod || "No").trim() || "No";
+    const lwd = s.lastWorkingDate || (String(noticePeriod) === "0" ? "Immediate" : "");
+    const gender = s.gender || "Male";
+    const workAuth = s.workAuthorization || "Yes";
+    const workAuthUS = s.workAuthorizationUS || s.usCitizenship || "No";
+    const requireVisa = s.requireVisa || s.requiresSponsorship || "No";
+    const isoDob = s.dateOfBirth || "1997-06-15";
+    const dobDisplay = `${s.dobDay || isoDob.split("-")[2] || "15"}/${s.dobMonth || isoDob.split("-")[1] || "06"}/${s.dobYear || isoDob.split("-")[0] || "1997"}`;
     const summary = s.professionalSummary || s.resumeText || "";
+    const toLpa = (rupees) => {
+      const n = Number(String(rupees).replace(/[^0-9.]/g, ""));
+      if (!Number.isFinite(n) || n <= 0) return "";
+      return String(Math.round((n / 100000) * 10) / 10).replace(/\.0$/, "");
+    };
 
     // 1. Text Inputs
     const inputs = root.querySelectorAll('input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="file"]):not([type="checkbox"]):not([type="radio"])');
@@ -167,7 +310,10 @@
       } else if (/\b(email|e-mail)\b/.test(l)) {
         if (setValue(input, email)) count++;
       } else if (/\b(phone|mobile|contact)\b/.test(l)) {
-        if (setValue(input, phone)) count++;
+        const wantsCode = /\b(country\s*code|dial|e\.?164|\+91|with\s*code)\b/.test(l)
+          || String(input.placeholder || "").includes("+")
+          || input.maxLength >= 12;
+        if (setValue(input, wantsCode ? phoneE164 : phoneDigits)) count++;
       } else if (/\b(city|town)\b/.test(l)) {
         if (setValue(input, city)) count++;
       } else if (/\b(state|province)\b/.test(l)) {
@@ -190,18 +336,21 @@
         if (setValue(input, expYears)) count++;
       } else if (/\b(current\s*ctc|current\s*salary|current\s*fixed)\b/.test(l)) {
         const isLpa = /\b(lpa|lac|lakh|in\s*l)\b/.test(l) || String(input.getAttribute("placeholder") || "").toLowerCase().includes("lpa");
-        const val = isLpa ? "12" : (Number(currentCtc) < 100 ? String(Number(currentCtc) * 100000) : currentCtc);
+        const val = isLpa ? toLpa(currentCtc) : (Number(currentCtc) < 100 ? String(Number(currentCtc) * 100000) : currentCtc);
         if (setValue(input, val)) count++;
       } else if (/\b(expected\s*ctc|desired\s*salary|expected\s*salary)\b/.test(l)) {
         const isLpa = /\b(lpa|lac|lakh|in\s*l)\b/.test(l) || String(input.getAttribute("placeholder") || "").toLowerCase().includes("lpa");
-        const val = isLpa ? "16" : (Number(expectedCtc) < 100 ? String(Number(expectedCtc) * 100000) : expectedCtc);
+        const val = isLpa ? toLpa(expectedCtc) : (Number(expectedCtc) < 100 ? String(Number(expectedCtc) * 100000) : expectedCtc);
         if (setValue(input, val)) count++;
+      } else if (/\b(serving\s*notice)\b/.test(l)) {
+        if (setValue(input, servingNotice)) count++;
       } else if (/\b(notice\s*period|notice)\b/.test(l)) {
-        if (setValue(input, noticePeriod === "0" ? "Immediate" : noticePeriod)) count++;
+        if (setValue(input, String(noticePeriod) === "0" ? "Immediate" : String(noticePeriod))) count++;
       } else if (/\b(last\s*working\s*day|lwd)\b/.test(l)) {
         if (setValue(input, lwd)) count++;
-      } else if (/\b(dob|birth\s*date)\b/.test(l)) {
-        if (setValue(input, dob)) count++;
+      } else if (/\b(dob|birth\s*date|date\s*of\s*birth)\b/.test(l)) {
+        const dobVal = (input.type || "").toLowerCase() === "date" ? isoDob : dobDisplay;
+        if (setValue(input, dobVal)) count++;
       }
     }
 
@@ -211,8 +360,17 @@
       if (ta.value && ta.value.trim().length > 10) continue;
       const l = getFieldLabel(ta);
       if (/\b(cover|pitch|note|message|why|summary|about|describe|reason|interest|intro|fit)\b/.test(l) || textareas.length === 1) {
-        const defaultPitch = `Hi, I am a Full Stack Developer with 3 years of experience in React.js, Next.js, Node.js, Express.js, TypeScript, PostgreSQL, and MongoDB. I have built scalable microservices, high-performance web applications, and modern APIs. I would love to connect and discuss how my skill set can add value to your team.\n\nPortfolio: https://alex-morgan.example.com\nResume: https://example.com/resume.pdf`;
-        if (setValue(ta, summary && summary.length > 30 ? summary : defaultPitch)) count++;
+        const skillsSnippet = Array.isArray(s.skills) ? s.skills.slice(0, 6).join(", ") : (s.skills || "modern tech stack");
+        const expPhrase = s.experiencePhrase || `${expYears} years of experience`;
+        const candidatePitch = `Hi, I am ${fullName}, a ${title} with ${expPhrase} in ${skillsSnippet}. I have built scalable microservices, high-performance web applications, and modern APIs. I would love to connect and discuss how my skill set can add value to your team.\n\nPortfolio: ${website}\nResume: ${s.resumeUrl || "Attached"}`;
+        
+        let aiPitch = "";
+        if (s.enableAiModel !== false) {
+          try {
+            aiPitch = await askAiAnswer(l || "Note to recruiter / Why should we hire you?", "textarea", [], { title, company: employer });
+          } catch {}
+        }
+        if (setValue(ta, aiPitch && aiPitch.length > 20 ? aiPitch : (summary && summary.length > 30 ? summary : candidatePitch))) count++;
       }
     }
 
@@ -222,12 +380,13 @@
       const l = getFieldLabel(sel);
       if (/\b(country)\b/.test(l)) selectOption(sel, country);
       else if (/\b(state)\b/.test(l)) selectOption(sel, state);
-      else if (/\b(gender)\b/.test(l)) selectOption(sel, "Male");
-      else if (/\b(authorized|citizenship)\b/.test(l)) selectOption(sel, "Yes");
-      else if (/\b(sponsorship)\b/.test(l)) selectOption(sel, "No");
-      else if (/\b(serving\s*notice)\b/.test(l)) selectOption(sel, "Yes");
-      else if (/\b(notice|availability)\b/.test(l)) selectOption(sel, "Immediate") || selectOption(sel, "0") || selectOption(sel, "15") || selectOption(sel, "0-15");
-      else if (/\b(experience)\b/.test(l)) selectOption(sel, "3") || selectOption(sel, "4") || selectOption(sel, "3+") || selectOption(sel, "3-5");
+      else if (/\b(gender)\b/.test(l)) selectOption(sel, gender);
+      else if (/\b(united\s*states|u\.?s\.?a?|american).*(citizen|authoriz|eligible)|citizenship.*\b(us|u\.?s\.?)\b/.test(l)) selectOption(sel, workAuthUS);
+      else if (/\b(authorized|citizenship)\b/.test(l)) selectOption(sel, workAuth);
+      else if (/\b(sponsorship)\b/.test(l)) selectOption(sel, requireVisa);
+      else if (/\b(serving\s*notice)\b/.test(l)) selectOption(sel, servingNotice);
+      else if (/\b(notice|availability)\b/.test(l)) selectOption(sel, String(noticePeriod) === "0" ? "Immediate" : String(noticePeriod)) || selectOption(sel, "Immediate") || selectOption(sel, "0") || selectOption(sel, "0-15");
+      else if (/\b(experience)\b/.test(l)) selectOption(sel, String(expYears)) || selectOption(sel, `${expYears}+`) || selectOption(sel, `${Math.floor(Number(expYears))}`) || selectOption(sel, "3-5");
     }
 
     // 3b. Ant Design Custom Selects (Cutshort & modern React UI)
@@ -245,9 +404,14 @@
         if (/\b(notice|availability)\b/.test(l)) {
           targetOpt = options.find(o => /\b(immediate|0-15|15\s*days?|0\s*days?)\b/i.test(o.innerText || ''));
         } else if (/\b(experience)\b/.test(l)) {
-          targetOpt = options.find(o => /\b(3|4|3-5|3\.8)\b/i.test(o.innerText || ''));
+          targetOpt = options.find(o => new RegExp(`\\b(${Math.floor(Number(expYears))}|${expYears}|${expYears}\\+)\\b`, 'i').test(o.innerText || ''));
+          if (!targetOpt) targetOpt = options.find(o => /\b(3|4|3-5|2-4)\b/i.test(o.innerText || ''));
+        } else if (/\b(serving\s*notice)\b/.test(l)) {
+          const wantYes = /^yes$/i.test(servingNotice);
+          targetOpt = options.find(o => wantYes ? /\byes\b/i.test(o.innerText || '') : /\bno\b/i.test(o.innerText || ''));
         } else if (/\b(gender)\b/.test(l)) {
-          targetOpt = options.find(o => /\bmale\b/i.test(o.innerText || ''));
+          const g = String(gender || "Male").replace(/[^a-z]/gi, "");
+          targetOpt = options.find(o => new RegExp(`\\b${g}\\b`, "i").test(o.innerText || ""));
         }
         if (targetOpt) {
           triggerClick(targetOpt);
@@ -599,6 +763,30 @@
         log(`[${i + 1}/${cards.length}] Inspecting "${jobTitle.slice(0, 35)}"...`, "info");
         card.scrollIntoView({ behavior: "smooth", block: "center" });
         card.style.outline = "2px solid #6366f1";
+
+        // 0. Experience & Skills Matching Check (Skip non-matching roles)
+        const candidateExp = mpParseCandidateExp(cachedSettings);
+        const cardText = `${jobTitle}\n${card.innerText || ""}`;
+        const expRange = mpExtractJobExpRange(cardText, jobTitle);
+        const expEval = mpEvalExperienceMatch(candidateExp, expRange, jobTitle, cachedSettings);
+        if (!expEval.match) {
+          log(`Skipped "${jobTitle.slice(0, 30)}": ${expEval.reason}`, "warn");
+          runStats.skipped++;
+          updateStats();
+          card.style.outline = "";
+          continue;
+        }
+
+        if (cachedSettings?.matchResumeOnly !== false) {
+          const skillEval = mpEvalSkillMatch(cardText, cachedSettings);
+          if (!skillEval.match) {
+            log(`Skipped "${jobTitle.slice(0, 30)}": ${skillEval.reason}`, "warn");
+            runStats.skipped++;
+            updateStats();
+            card.style.outline = "";
+            continue;
+          }
+        }
 
         // 1. Direct apply button check on card
         let applyBtn = getApplyButton(card);

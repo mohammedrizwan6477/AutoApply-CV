@@ -249,10 +249,50 @@ function normalizeCityAnswer(currentCityValue, workLocationValue = "") {
   const noParen = source.split("(", 1)[0].trim();
   const firstPart = noParen.split(",", 1)[0].trim();
   const normalized = normalizeLabel(firstPart);
-  if (!firstPart || ["remote", "united states", "usa", "india", "worldwide"].includes(normalized)) {
+  // States / countries are not cities — leave blank so callers fall back to a real city.
+  if (
+    !firstPart ||
+    ["remote", "united states", "usa", "india", "worldwide", "maharashtra", "karnataka", "telangana", "andhra pradesh", "tamil nadu"].includes(normalized)
+  ) {
     return "";
   }
   return firstPart;
+}
+
+/** Yes/No for work-authorization questions, country-aware (India candidate ≠ US citizen). */
+function getWorkAuthorizationAnswer(label, settings) {
+  const l = normalizeLabel(label);
+  const asksUs = /\b(united states|u\.?s\.?a?|america)\b/.test(l) || /\bus\b.*\b(work|authori|eligib|citizen)/.test(l);
+  if (asksUs) {
+    return String(settings.workAuthorizationUS || settings.usCitizenship || "No").trim() || "No";
+  }
+  if (/\b(india|indian)\b/.test(l)) {
+    return String(settings.workAuthorization || "Yes").trim() || "Yes";
+  }
+  // Generic "authorized to work" for an India-based candidate applying locally → Yes.
+  return String(settings.workAuthorization || "Yes").trim() || "Yes";
+}
+
+/** Preferred city list from profile (filterLocations / screeningAnswers). */
+function getPreferredLocationsAnswer(settings) {
+  const fromScreening = String(settings?.screeningAnswers?.preferred_locations || "").trim();
+  if (fromScreening) return fromScreening;
+  const list = Array.isArray(settings?.filterLocations) ? settings.filterLocations.filter(Boolean) : [];
+  if (list.length) return list.join(", ");
+  return "Pune, Mumbai, Hyderabad, Bengaluru, Remote";
+}
+
+/** Age in whole years from YYYY-MM-DD (or empty). */
+function ageFromDateOfBirth(dob, asOf = new Date()) {
+  const m = String(dob || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return "";
+  const birth = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (Number.isNaN(birth.getTime())) return "";
+  let age = asOf.getFullYear() - birth.getFullYear();
+  const beforeBirthday =
+    asOf.getMonth() < birth.getMonth() || (asOf.getMonth() === birth.getMonth() && asOf.getDate() < birth.getDate());
+  if (beforeBirthday) age -= 1;
+  return age >= 0 && age < 120 ? String(age) : "";
 }
 
 function buildFullName(settings) {
@@ -283,13 +323,24 @@ function answerCommonQuestion(label, settings) {
   const key = questionKeyFromLabel(l);
 
   const fullName = buildFullName(settings);
-  const currentCity = normalizeCityAnswer(settings.currentCity, currentJobContext.workLocation);
+  const currentCity =
+    normalizeCityAnswer(settings.currentCity, currentJobContext?.workLocation) ||
+    normalizeCityAnswer(settings.currentCity) ||
+    String(settings.currentCity || "").trim() ||
+    "Pune";
   const yearsValue =
     String(settings.yearsOfExperienceAnswer || "").trim() ||
-    (Number(settings.currentExperience) >= 0 ? String(Number(settings.currentExperience)) : "3");
-  const noticeDays = normalizeNumberString(settings.noticePeriodDays) || "30";
-  const noticeMonths = noticeDays ? String(Math.floor(Number(noticeDays) / 30)) : "1";
-  const noticeWeeks = noticeDays ? String(Math.floor(Number(noticeDays) / 7)) : "4";
+    (Number(settings.currentExperience) >= 0 ? String(Number(settings.currentExperience)) : "3.8");
+  const noticeRaw = settings.noticePeriodDays;
+  const noticeDays =
+    noticeRaw === 0 || noticeRaw === "0"
+      ? "0"
+      : normalizeNumberString(noticeRaw) || "0";
+  const noticeMonths = String(Math.floor(Number(noticeDays) / 30));
+  const noticeWeeks = String(Math.floor(Number(noticeDays) / 7));
+  const servingNotice =
+    String(settings.servingNoticePeriod || "").trim() ||
+    (noticeDays === "0" ? "No" : "Yes");
 
   const identityKeys = new Set(["full_name", "first_name", "last_name", "phone_number", "email_address", "linkedin_url"]);
   const manualByKey = settings?.screeningAnswers?.[key];
@@ -298,52 +349,82 @@ function answerCommonQuestion(label, settings) {
   // Prefer explicit profile fields over screeningAnswers for identity fields to avoid bad/stale overrides.
   if (manualValue && !identityKeys.has(String(key || "").trim())) return manualValue;
 
-  // 1. Visa sponsorship & Work Authorization
-  if (l.includes("visa") || l.includes("sponsorship") || l.includes("require sponsorship") || l.includes("need sponsorship")) {
-    return settings.requireVisa || "No";
+  // 1. Visa sponsorship & Work Authorization (country-aware)
+  if (
+    (l.includes("visa") && l.includes("sponsor")) ||
+    l.includes("require sponsorship") ||
+    l.includes("need sponsorship") ||
+    (l.includes("sponsorship") && !l.includes("citizen"))
+  ) {
+    return String(settings.requireVisa || settings.requiresSponsorship || "No").trim() || "No";
+  }
+  if (l.includes("citizenship") || (l.includes("citizen") && !l.includes("application"))) {
+    if (/\b(united states|u\.?s\.?a?|american)\b/.test(l)) return String(settings.usCitizenship || "No").trim() || "No";
+    if (/\b(india|indian)\b/.test(l)) return "Yes";
+    return String(settings.nationality || "Indian").trim() || "Indian";
   }
   if (
-    l.includes("citizenship") ||
     l.includes("employment eligibility") ||
     l.includes("work authorization") ||
     (l.includes("authorized") && l.includes("work")) ||
     l.includes("legally authorized") ||
-    l.includes("eligible to work")
+    l.includes("eligible to work") ||
+    l.includes("right to work")
   ) {
-    return settings.usCitizenship || "Yes";
+    return getWorkAuthorizationAnswer(l, settings);
   }
 
-  // 2. Skill-specific experience matching (e.g. "How many years of work experience do you have with [Skill]?")
+  // 2. Skill-specific / overall experience (never invent years for unmatched stacks)
   if ((l.includes("experience") || l.includes("years of work") || l.includes("how many years")) && !isNarrativeQuestion(l)) {
+    const unmatched = typeof findUnmatchedSkillInQuestion === "function" ? findUnmatchedSkillInQuestion(label, settings) : null;
+    if (unmatched) {
+      if (/\b(year|how many|how long|level|count)\b/.test(l)) return "0";
+      return "No";
+    }
     const skillMatch = l.match(/(?:with|in|using|experience with|knowledge of|working with)\s+([^?.,]+)/i);
     if (skillMatch && skillMatch[1]) {
       const skillName = normalizeLabel(skillMatch[1].trim());
       const skillKey = questionKeyFromLabel(skillName);
+      const skillExpKey = `${skillName.replace(/\s+/g, "_")}_experience`;
       if (settings?.screeningAnswers) {
-        if (!isBlankValue(settings.screeningAnswers[skillKey])) return String(settings.screeningAnswers[skillKey]);
-        if (!isBlankValue(settings.screeningAnswers[skillName])) return String(settings.screeningAnswers[skillName]);
+        for (const k of [skillKey, skillName, skillExpKey, `${skillName}_experience`, `years_${skillName}`]) {
+          if (k && !isBlankValue(settings.screeningAnswers[k])) {
+            const raw = String(settings.screeningAnswers[k]);
+            return /\d/.test(raw) ? (raw.match(/-?\d+(\.\d+)?/) || [raw])[0] : raw;
+          }
+        }
         for (const [k, v] of Object.entries(settings.screeningAnswers)) {
-          const kNorm = normalizeLabel(k);
-          if (kNorm.includes(skillName) || skillName.includes(kNorm)) {
-            if (!isBlankValue(v)) return String(v);
+          const kNorm = normalizeLabel(k).replace(/_/g, " ");
+          if ((kNorm.includes(skillName) || skillName.includes(kNorm)) && kNorm.includes("experience") && !isBlankValue(v)) {
+            const raw = String(v);
+            return /\d/.test(raw) ? (raw.match(/-?\d+(\.\d+)?/) || [raw])[0] : raw;
           }
         }
       }
+      const skills = Array.isArray(settings?.skills) ? settings.skills.map((s) => normalizeLabel(s)) : [];
+      const known = skills.some((s) => s && (s.includes(skillName) || skillName.includes(s) || s.replace(/\.| /g, "") === skillName.replace(/\.| /g, "")));
+      if (!known && skillName.length >= 2 && !/\b(software|development|it|web|frontend|backend|full stack|overall|total|professional|industry|work)\b/.test(skillName)) {
+        return "0";
+      }
     }
-    return yearsValue;
+    return yearsValue.replace(/[^\d.]/g, "") || yearsValue;
   }
 
-  // 3. Education levels & degree completion
-  if (l.includes("bachelor") || l.includes("undergraduate") || l.includes("b.tech") || l.includes("bs degree") || l.includes("ba degree")) {
+  // 3. Education levels & degree completion (resume: B.Com + PG Diploma, not Master's)
+  if (l.includes("bachelor") || l.includes("undergraduate") || l.includes("b.tech") || l.includes("b.com") || l.includes("bs degree") || l.includes("ba degree")) {
     return settings.screeningAnswers?.["bachelors_degree_completed"] || "Yes";
   }
-  if (l.includes("master") || l.includes("postgraduate") || l.includes("ms degree") || l.includes("mba")) {
-    return settings.screeningAnswers?.["masters_degree_completed"] || "No";
+  if (l.includes("master") || l.includes("postgraduate") || l.includes("ms degree") || l.includes("mba") || l.includes("m.tech")) {
+    if (settings.screeningAnswers?.["masters_degree_completed"] != null) return String(settings.screeningAnswers.masters_degree_completed);
+    return settings.didMasters ? "Yes" : "No";
   }
   if (l.includes("high school") || l.includes("ged") || l.includes("secondary education")) {
     return "Yes";
   }
   if (l.includes("highest") && (l.includes("education") || l.includes("degree") || l.includes("level of education"))) {
+    return settings.educationLevel || "Bachelor's Degree";
+  }
+  if ((l.includes("education") || l.includes("qualification") || l.includes("degree")) && !l.includes("year")) {
     return settings.educationLevel || "Bachelor's Degree";
   }
 
@@ -355,7 +436,10 @@ function answerCommonQuestion(label, settings) {
     return settings.screeningAnswers?.["comfortable_working_onsite"] || "Yes";
   }
   if (l.includes("relocate") || l.includes("relocation") || l.includes("willing to move")) {
-    return settings.screeningAnswers?.["comfortable_relocation"] || "Yes";
+    return settings.screeningAnswers?.["comfortable_relocation"] || settings.screeningAnswers?.["willing_to_relocate"] || settings.openToRelocation || "Yes";
+  }
+  if (l.includes("preferred") && (l.includes("location") || l.includes("city") || l.includes("cities"))) {
+    return getPreferredLocationsAnswer(settings);
   }
 
   // 5. Background Checks, Drug Test, Driver's License
@@ -380,21 +464,38 @@ function answerCommonQuestion(label, settings) {
   if (l.includes("disability") || l.includes("handicapped")) return settings.disabilityStatus || "No, I don't have a disability";
   if (l.includes("gender") || l.includes("sex")) return settings.gender || "Male";
   if (l.includes("ethnicity") || l.includes("race")) return settings.ethnicity || "";
+  if (l.includes("nationality")) return settings.nationality || "Indian";
   if (isMarketingConsentQuestion(l)) {
     return settings.marketingConsent || "Yes";
   }
 
-  // 8. Notice Period & Availability
+  // 8. Notice Period, LWD, DOB & Availability
+  if (/\b(last working (date|day)|lwd|relieving date|leaving date)\b/.test(l)) {
+    return settings.lastWorkingDate || (noticeDays === "0" ? "Immediate" : "");
+  }
+  if (/\bserving notice\b/.test(l)) return servingNotice;
   if (l.includes("notice")) {
     if (l.includes("month")) return noticeMonths;
     if (l.includes("week")) return noticeWeeks;
+    if (noticeDays === "0" && !/\b(day|number|numeric)\b/.test(l)) return "Immediate";
     return noticeDays;
   }
   if (l.includes("available immediately") || l.includes("start immediately") || l.includes("immediate joiner")) {
-    return "Yes";
+    return noticeDays === "0" || Number(noticeDays) <= 7 ? "Yes" : "No";
   }
   if (l.includes("start date") || l.includes("when can you start") || l.includes("how soon can you start") || l.includes("earliest start")) {
-    return "Immediately";
+    return noticeDays === "0" || Number(noticeDays) <= 7 ? "Immediately" : `${noticeDays} days`;
+  }
+  if (/\b(date of birth|dob|birth date|birthday)\b/.test(l)) {
+    const dob = String(settings.dateOfBirth || "").trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
+      const [y, m, d] = dob.split("-");
+      return `${d}/${m}/${y}`;
+    }
+    return dob || settings.screeningAnswers?.date_of_birth || "";
+  }
+  if (/\b(your age|candidate age|what is your age)\b/.test(l) && !l.includes("experience")) {
+    return ageFromDateOfBirth(settings.dateOfBirth) || "29";
   }
 
   // 9. Compensation
@@ -403,11 +504,19 @@ function answerCommonQuestion(label, settings) {
   }
 
   // 10. Contact & Profile Information
-  if (l.includes("phone country code") || l.includes("country code") || l.includes("phone code")) return settings.phoneCountryCode || "91";
-  if (l.includes("phone") || l.includes("mobile") || l.includes("telephone") || l.includes("tel") || l.includes("contact number") || l.includes("cell")) {
+  if (l.includes("phone country code") || l.includes("country code") || l.includes("phone code") || l.includes("dial code")) {
+    return settings.phoneCountryCode || "91";
+  }
+  if (l.includes("phone") || l.includes("mobile") || l.includes("telephone") || l.includes("contact number") || l.includes("cell")) {
     return normalizePhoneForInput(settings.phoneNumber || "");
   }
-  if (l.includes("location") || l.includes("city")) return currentCity || settings.currentCity || "";
+  if (l.includes("current") && (l.includes("title") || l.includes("designation") || l.includes("role") || l.includes("job title"))) {
+    return settings.currentJobTitle || "Full Stack Developer";
+  }
+  if (l.includes("preferred") && (l.includes("city") || l.includes("location") || l.includes("cities"))) {
+    return getPreferredLocationsAnswer(settings);
+  }
+  if (l.includes("location") || l.includes("city")) return currentCity;
   if (l.includes("email")) return settings.contactEmail || "";
   if (l.includes("signature")) return fullName || settings.fullName || "";
   if (l.includes("name")) {
@@ -419,30 +528,30 @@ function answerCommonQuestion(label, settings) {
     return fullName || settings.fullName || "";
   }
   if (l.includes("linkedin")) return settings.linkedinUrl || ownLinkedInProfileUrl || "";
-  if (l.includes("github") || l.includes("git")) return settings.githubUrl || "";
-  if (l.includes("website") || l.includes("blog") || l.includes("portfolio") || l.includes("link") || l.includes("personal site")) {
+  if (/\b(github|git\s*hub|git\s*repo|repository link)\b/.test(l)) return settings.githubUrl || "";
+  if (l.includes("website") || l.includes("blog") || l.includes("portfolio") || l.includes("personal site")) {
     return settings.websiteUrl || "";
   }
   if (l.includes("scale of 1-10") || l.includes("confidence level")) return settings.confidenceLevel || "9";
-  if ((l.includes("hear") || l.includes("come across")) && l.includes("this") && (l.includes("job") || l.includes("position"))) {
-    return settings.websiteUrl || settings.linkedinUrl || "LinkedIn";
+  if ((l.includes("hear") || l.includes("come across")) && l.includes("this") && (l.includes("job") || l.includes("position") || l.includes("role"))) {
+    return "LinkedIn";
   }
-  if (l.includes("headline")) return settings.linkedinHeadline || "Full Stack Developer | Software Engineer | React.js | Next.js | Node.js | TypeScript";
+  if (l.includes("headline")) {
+    return settings.linkedinHeadline || "Full Stack Developer | Software Engineer | React.js | Next.js | Node.js | TypeScript";
+  }
   if (
     l.includes("description") ||
     l.includes("describe your") ||
     l.includes("brief description") ||
     l.includes("work description") ||
-    l.includes("job description") ||
-    l.includes("project description") ||
     l.includes("summary") ||
     l.includes("about yourself") ||
     l.includes("about you") ||
-    l.includes("bio") ||
-    l.includes("background")
+    l.includes("bio")
   ) {
     const userSummary =
       settings.linkedinSummary ||
+      settings.professionalSummary ||
       settings.coverLetter ||
       settings.screeningAnswers?.["description"] ||
       settings.screeningAnswers?.["summary"] ||
@@ -450,9 +559,11 @@ function answerCommonQuestion(label, settings) {
       "";
     if (userSummary) return userSummary;
   }
-  if (l.includes("cover")) return settings.coverLetter || "";
-  if (l.includes("street") || l.includes("address")) return settings.streetAddress || currentCity || "Karnataka, India";
-  if (l.includes("state") || l.includes("province") || l.includes("region")) return settings.stateRegion || "Karnataka";
+  if (l.includes("cover")) return settings.coverLetter || settings.professionalSummary || "";
+  if (l.includes("street") || l.includes("address")) {
+    return settings.streetAddress || `${currentCity}, ${settings.stateRegion || "Maharashtra"}, ${settings.country || "India"}`;
+  }
+  if (l.includes("state") || l.includes("province") || l.includes("region")) return settings.stateRegion || "Maharashtra";
   if (l.includes("zip") || l.includes("postal") || l.includes("pincode") || l.includes("pin code")) return settings.postalCode || "431601";
   if (l.includes("country")) return settings.country || "India";
   return "";

@@ -531,15 +531,23 @@ function indeedUserYears(settings) {
  * or an intern / fresher job when you have 4+.
  */
 function indeedExperienceReason({ title = "", experience = [], text = "" }, settings) {
-  const years = indeedUserYears(settings);
+  const years = typeof parseCandidateExperience === "function" ? parseCandidateExperience(settings) : indeedUserYears(settings);
   if (years === null) return "";
+
+  if (typeof evaluateExperienceMatch === "function") {
+    const textYears = indeedTextYears(text);
+    const expObj = textYears !== null ? { min: textYears, max: textYears + 3 } : null;
+    const evalRes = evaluateExperienceMatch(years, expObj, title, settings);
+    if (!evalRes.match) return evalRes.reason;
+  }
+
   for (const need of experience) {
-    if (need.years > years + (need.required ? 1 : 2)) return `Needs ${need.years}+ years${need.label ? ` (${need.label.replace(/:\s*\d.*$/, "")})` : ""}, you have ${years}`;
+    if (need.years > years + (need.required ? 0.8 : 1.5)) return `Needs ${need.years}+ years${need.label ? ` (${need.label.replace(/:\s*\d.*$/, "")})` : ""}, you have ${years}`;
   }
   const textYears = indeedTextYears(text);
-  if (textYears !== null && textYears > years + 1) return `Asks for ${textYears}+ years of experience, you have ${years}`;
+  if (textYears !== null && textYears > years + 0.8) return `Asks for ${textYears}+ years of experience, you have ${years}`;
   if (years < 3 && /\b(senior|sr\.?|lead|principal|architect|head|manager|director|staff engineer)\b/i.test(title)) return `Senior role ("${title.slice(0, 40)}"), you have ${years} years`;
-  if (years >= 4 && /\b(intern|internship|fresher|trainee|apprentice)\b/i.test(title)) return `Fresher / intern role, you have ${years} years`;
+  if (years >= 3.5 && /\b(intern|internship|fresher|trainee|apprentice)\b/i.test(title)) return `Fresher / intern role, you have ${years} years`;
   return "";
 }
 
@@ -1325,9 +1333,78 @@ function indeedExperienceAnswer(question) {
   return String(years);
 }
 
+/** Profile-backed answers for contact / CTC / notice / DOB before falling back to AI. */
+function indeedProfileAnswer(question) {
+  const s = indeedUserSettings || {};
+  const q = indeedClean(question.label);
+  if (!q) return "";
+
+  if (/\b(email|e-?mail)\b/i.test(q)) return String(s.contactEmail || "").trim();
+  if (/\b(phone|mobile|cell|contact\s*num)\b/i.test(q)) {
+    const digits = String(s.phoneNumber || "").replace(/\D/g, "");
+    const code = String(s.phoneCountryCode || "91").replace(/\D/g, "") || "91";
+    if (!digits) return "";
+    return /\b(country\s*code|dial|with\s*code|\+91)\b/i.test(q) ? `+${code}${digits}` : digits;
+  }
+  if (/\b(first\s*name|given\s*name)\b/i.test(q)) return String(s.firstName || (s.fullName || "").split(" ")[0] || "").trim();
+  if (/\b(last\s*name|surname|family\s*name)\b/i.test(q)) return String(s.lastName || (s.fullName || "").split(" ").slice(1).join(" ") || "").trim();
+  if (/\b(full\s*name|legal\s*name)\b/i.test(q) || /^name$/i.test(q)) return String(s.fullName || "").trim();
+  if (/\b(city|town)\b/i.test(q)) return String(s.currentCity || "Pune").trim();
+  if (/\b(state|province|region)\b/i.test(q)) return String(s.stateRegion || "Maharashtra").trim();
+  if (/\b(country)\b/i.test(q)) return String(s.country || "India").trim();
+  if (/\b(postal|zip|pincode)\b/i.test(q)) return String(s.postalCode || "").trim();
+  if (/\blinkedin\b/i.test(q)) return String(s.linkedinUrl || "").trim();
+  if (/\bgithub\b/i.test(q)) return String(s.githubUrl || "").trim();
+  if (/\b(website|portfolio)\b/i.test(q)) return String(s.websiteUrl || "").trim();
+
+  if (/\b(serving notice (?:period)?|currently serving notice)\b/i.test(q)) {
+    return String(s.servingNoticePeriod || "No").trim() || "No";
+  }
+  if (/\b(last working (?:date|day)|lwd)\b/i.test(q)) {
+    return String(s.lastWorkingDate || "Immediate").trim();
+  }
+  if (/\b(notice period|joining time|how soon can you join|availability to join)\b/i.test(q)) {
+    const days = String(s.noticePeriodDays ?? "0");
+    return days === "0" ? "Immediate" : days;
+  }
+  if (/\b(start date|when can you start|available to start)\b/i.test(q)) {
+    return String(s.noticePeriodDays ?? "0") === "0" ? "Immediately" : String(s.lastWorkingDate || "Immediately");
+  }
+
+  const currentCtc = Number(String(s.currentCtc || "800000").replace(/[^0-9.]/g, "")) || 800000;
+  const expectedCtc = Number(String(s.desiredSalary || "900000").replace(/[^0-9.]/g, "")) || 900000;
+  const toLpa = (n) => String(Math.round((n / 100000) * 10) / 10).replace(/\.0$/, "");
+  if (/\b(current ctc|current salary|present salary|current pay)\b/i.test(q)) {
+    return /\blpa|lacs?|lakhs?\b/i.test(q) ? toLpa(currentCtc) : String(Math.round(currentCtc));
+  }
+  if (/\b(expected ctc|desired salary|expected salary|desired ctc|expected pay)\b/i.test(q)) {
+    return /\blpa|lacs?|lakhs?\b/i.test(q) ? toLpa(expectedCtc) : String(Math.round(expectedCtc));
+  }
+
+  if (/\b(date of birth|dob|birth date)\b/i.test(q)) {
+    const iso = s.dateOfBirth || "1997-06-15";
+    if (question.type === "date") return iso;
+    return `${s.dobDay || iso.split("-")[2] || "15"}/${s.dobMonth || iso.split("-")[1] || "06"}/${s.dobYear || iso.split("-")[0] || "1997"}`;
+  }
+
+  if (/\b(united states|u\.?s\.?a?|american)\b/i.test(q) && /\b(citizen|authoriz|eligible)\b/i.test(q)) {
+    return String(s.usCitizenship || s.workAuthorizationUS || "No").trim() || "No";
+  }
+  if (/\b(authorized|legally authorized|eligible to work|right to work)\b/i.test(q)) {
+    return String(s.workAuthorization || "Yes").trim() || "Yes";
+  }
+  if (/\b(sponsorship|require visa|visa sponsorship)\b/i.test(q)) {
+    return String(s.requireVisa || s.requiresSponsorship || "No").trim() || "No";
+  }
+  if (/\b(gender)\b/i.test(q)) return String(s.gender || "Male").trim();
+  return "";
+}
+
 async function askIndeedAnswer(question) {
   // The form starts right after the page loads: make sure the dashboard settings (your years) are here first.
   if (!indeedUserSettings) await loadIndeedUserSettings();
+  const fromProfile = indeedProfileAnswer(question);
+  if (fromProfile) return fromProfile;
   const fromYears = indeedExperienceAnswer(question);
   if (fromYears) return fromYears;
   const type = { select: "radio", radio: "radio", checkbox: "checkbox", number: "number" }[question.type] || "text";

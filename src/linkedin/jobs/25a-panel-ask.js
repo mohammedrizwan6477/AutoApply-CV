@@ -164,8 +164,10 @@ function lastResortNumber(pendingQuestion, settings) {
   const digits = (value) => String(value ?? "").replace(/[^\d.]/g, "");
   let value = "";
   if (/notice period|notice|join/.test(label)) {
-    const days = digits(settings.noticePeriodDays) || "30";
-    value = /month/.test(label) ? String(Math.max(1, Math.round(Number(days) / 30))) : /week/.test(label) ? String(Math.round(Number(days) / 7)) : days;
+    const days = settings.noticePeriodDays === 0 || settings.noticePeriodDays === "0"
+      ? "0"
+      : digits(settings.noticePeriodDays) || "0";
+    value = /month/.test(label) ? String(Math.max(0, Math.round(Number(days) / 30))) : /week/.test(label) ? String(Math.round(Number(days) / 7)) : days;
   } else if (/ctc|compensation|salary|lpa|in hand|package|pay/.test(label)) {
     value = digits(/expect|desired/.test(label) ? settings.desiredSalary : settings.currentCtc) || digits(settings.currentCtc) || digits(settings.desiredSalary) || "500000";
   } else if (/year|experience/.test(label)) {
