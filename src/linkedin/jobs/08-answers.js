@@ -233,14 +233,36 @@ function formatNumericAnswer(value, maxFractionDigits = 2) {
   return String(rounded);
 }
 
+/** Annual CTC in INR. Values under 1000 are treated as LPA (e.g. "9" → 900000). */
+function annualSalaryRupees(settings, useCurrent) {
+  let amount = normalizeAmount(useCurrent ? settings.currentCtc : settings.desiredSalary);
+  if (amount === null) amount = normalizeAmount(useCurrent ? settings.desiredSalary : settings.currentCtc);
+  if (amount === null) return null;
+  if (amount > 0 && amount < 1000) amount *= 100000;
+  return amount;
+}
+
+/**
+ * Salary/compensation in the unit the question asks for.
+ * Profile stores annual INR (or LPA); monthly fields must get annual/12, never the raw annual figure.
+ */
 function getSalaryAnswer(label, settings) {
   const l = normalizeLabel(label);
-  const useCurrent = l.includes("current") || l.includes("present");
-  const amount = normalizeAmount(useCurrent ? settings.currentCtc : settings.desiredSalary);
-  if (amount === null) return "";
-  if (l.includes("month")) return formatNumericAnswer(amount / 12, 2);
-  if (l.includes("lakh") || l.includes("lac")) return formatNumericAnswer(amount / 100000, 2);
-  return String(Math.round(amount));
+  const useCurrent =
+    /\b(current|present|drawn|existing|cctc)\b/.test(l) && !/\b(expect|desired|target|looking|ectc)\b/.test(l);
+  const annual = annualSalaryRupees(settings, useCurrent);
+  if (annual === null) return "";
+  // Hourly (rare on India forms).
+  if (/\b(hour|hourly|per hour|\/\s*hr)\b/.test(l)) return formatNumericAnswer(annual / 2080, 2);
+  // Monthly / in-hand / take-home — never fill annual CTC here.
+  if (
+    /\b(month|monthly|per month|pm\b|\/\s*mo|in[- ]?hand|take[- ]?home)\b/.test(l) &&
+    !/\b(lakh|lac|lpa|annual|year(?:ly)?|annum|per year)\b/.test(l)
+  ) {
+    return String(Math.round(annual / 12));
+  }
+  if (/\b(lakh|lac|lpa)\b/.test(l)) return formatNumericAnswer(annual / 100000, 2);
+  return String(Math.round(annual));
 }
 
 function normalizeCityAnswer(currentCityValue, workLocationValue = "") {

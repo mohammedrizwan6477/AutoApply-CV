@@ -181,11 +181,11 @@ function ensurePanel() {
         </label>
         <input id="cp-auto-msg-connections-toggle" type="checkbox" style="cursor: pointer;" title="When a 1st connection is on the job opening, auto-send a referral cold message with resume reference. Keep OFF for confidential searches." />
       </div>
-      <div style="margin: 4px 0 6px 0; padding: 6px 10px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; display: flex; align-items: center; justify-content: space-between;">
-        <label for="cp-auto-external-portals-toggle" style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: #14532d; cursor: pointer;">
-          <span>🌐 Auto-Fill Company Portals</span>
+      <div style="margin: 4px 0 6px 0; padding: 6px 10px; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; display: flex; align-items: center; justify-content: space-between;">
+        <label for="cp-auto-external-portals-toggle" style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: #1e3a8a; cursor: pointer;">
+          <span>💡 AI suggestions on company sites</span>
         </label>
-        <input id="cp-auto-external-portals-toggle" type="checkbox" style="cursor: pointer;" checked title="When jobs redirect to external company website/ATS (Greenhouse, Lever, Workday), open in new tab and auto-fill candidate details." />
+        <input id="cp-auto-external-portals-toggle" type="checkbox" style="cursor: pointer;" checked title="Company-site jobs are held in the Company tab. When you open a company/ATS page to apply manually, fill profile fields and show AI answer suggestions." />
       </div>
       <!-- Inline Quick Criteria Dropdowns -->
       <div class="cp-panel-filters">
@@ -237,6 +237,7 @@ function ensurePanel() {
     </div>
     <div class="cp-tab-bar">
       <button id="cp-tab-applied" class="cp-tab"><span>Applied</span><b class="cp-tab-count" id="cp-count-applied" hidden>0</b></button>
+      <button id="cp-tab-company" class="cp-tab" title="Company website jobs held for manual apply"><span>Company</span><b class="cp-tab-count" id="cp-count-company" hidden>0</b></button>
       <button id="cp-tab-skipped" class="cp-tab"><span>Skipped</span><b class="cp-tab-count" id="cp-count-skipped" hidden>0</b></button>
       <button id="cp-tab-feed" class="cp-tab cp-active"><span>Activity</span></button>
     </div>
@@ -266,6 +267,7 @@ function ensurePanel() {
 
   const tabButtons = {
     applied: panel.querySelector("#cp-tab-applied"),
+    company: panel.querySelector("#cp-tab-company"),
     skipped: panel.querySelector("#cp-tab-skipped"),
     feed: panel.querySelector("#cp-tab-feed"),
   };
@@ -273,7 +275,7 @@ function ensurePanel() {
     panelActiveTab = tab;
     for (const [name, button] of Object.entries(tabButtons)) button?.classList.toggle("cp-active", name === tab);
     lastLogRenderSignature = "";
-    if (tab === "applied" || tab === "skipped") void refreshPanelHistory();
+    if (tab === "applied" || tab === "skipped" || tab === "company") void refreshPanelHistory();
     void getBootstrap().then((b) => renderState(b.state));
   };
   for (const [name, button] of Object.entries(tabButtons)) button?.addEventListener("click", () => setTab(name));
@@ -319,7 +321,11 @@ function ensurePanel() {
         type: "CP_SAVE_SETTINGS",
         settings: { autoApplyExternalPortals: enabled }
       });
-      await botChat(enabled ? "External Company Portals Auto-Fill: ENABLED ✓" : "External Company Portals Auto-Fill: DISABLED ✓");
+      await botChat(
+        enabled
+          ? "Company-site AI suggestions: ON — held jobs stay in Company tab; ATS pages get profile fill + AI suggestions."
+          : "Company-site AI suggestions: OFF — Company tab still holds jobs; no autofill/suggestions on company sites."
+      );
     });
   }
   // Copy logs without surfacing debug UI controls in the panel.

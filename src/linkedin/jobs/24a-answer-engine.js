@@ -9,7 +9,7 @@
  *               question key first, then a close label match (same type only)
  *   3. profile  rules over the saved profile (answerCommonQuestion + structured fallbacks)
  *   4. AI       Groq through the portal (/api/ai/answer), asked for alternatives too
- *   5. you      the dashboard "Action needed" question (existing tier in 26-easy-apply-flow.js)
+ *   5. you      panel ask only after AI + fallbacks fail (26-easy-apply-flow.js)
  * Every candidate is converted to the question's type before use (a number question gets "3",
  * a select gets one of its own options, an email must look like an email); a candidate that
  * cannot fit is dropped instead of typed in.
@@ -162,6 +162,9 @@ const SKILL_ALIASES = [
 ];
 const CONCEPTS = [
   ["notice_period", /\bnotice period\b|how soon can you (join|start)|\bjoining (time|date)\b|\bearliest start\b/],
+  // Monthly vs annual must stay separate so an annual bank answer never fills "monthly compensation".
+  ["expected_ctc_monthly", /\b(expected|desired).{0,40}(monthly|per month|in[- ]?hand|take[- ]?home).{0,20}(ctc|salary|compensation|pay)|(monthly|per month).{0,20}(expected|desired).{0,20}(ctc|salary|compensation|pay)|\bmonthly (compensation|salary|pay|ctc)\b|\bdesired monthly\b/],
+  ["current_ctc_monthly", /\b(current|present).{0,40}(monthly|per month|in[- ]?hand|take[- ]?home).{0,20}(ctc|salary|compensation|pay)|(monthly|per month).{0,20}(current|present).{0,20}(ctc|salary|compensation|pay)/],
   ["expected_ctc", /\bexpected (ctc|salary|compensation|pay)\b|\bsalary expectation|\bdesired (salary|pay)\b/],
   ["current_ctc", /\bcurrent (ctc|salary|compensation|pay)\b/],
   ["relocate", /\brelocat/],
@@ -367,6 +370,16 @@ async function gatherAnswerCandidates(q, settings) {
     }
   }
 
+  // Compensation: profile unit conversion (monthly = annual/12) must beat a bank entry that once
+  // saved the annual CTC into a monthly field.
+  if ((q.type === "number" || q.type === "text") && /\b(ctc|salary|compensation|pay|package|lpa|in[- ]?hand)\b/.test(norm)) {
+    const salary = typeof getSalaryAnswer === "function" ? getSalaryAnswer(norm, settings || {}) : "";
+    if (salary) {
+      const firstNonUser = raw.findIndex((c) => c.source !== "user");
+      raw.splice(firstNonUser < 0 ? raw.length : firstNonUser, 0, { value: salary, source: "profile", via: "profile salary (unit-aware)" });
+    }
+  }
+
   const out = [];
   const seen = new Set();
   for (const c of raw) {
@@ -533,16 +546,22 @@ function answerFormatVariants(value, label) {
     if (hasWords || /[^\d.]/.test(raw)) add(numeric[0]);
     // Whole number only (fields that reject decimals).
     if (!Number.isInteger(n)) add(Math.round(n));
-    // Lakhs per annum written out in full rupees, and the other way round.
-    if (/lpa|lakh|ctc|compensation|salary/.test(l) || /lpa|lakh/i.test(raw)) {
+    const isMonthlyPay = /\b(month|monthly|per month|in[- ]?hand|take[- ]?home)\b/.test(l) && !/\b(lakh|lac|lpa|annual|annum|year)\b/.test(l);
+    // Monthly pay: annual ↔ monthly. Never treat a monthly figure as LPA.
+    if (isMonthlyPay) {
+      if (n >= 100000) add(Math.round(n / 12)); // annual INR → monthly
+      else if (n >= 1000 && n < 100000) add(Math.round(n * 12)); // monthly → annual
+      else if (n > 0 && n < 1000) add(Math.round((n * 100000) / 12)); // LPA → monthly
+    } else if (/lpa|lakh|ctc|compensation|salary/.test(l) || /lpa|lakh/i.test(raw)) {
+      // Lakhs per annum ↔ full rupees (annual only).
       if (n > 0 && n < 1000) add(Math.round(n * 100000));
       else if (n >= 100000) add(Math.round(n / 100000));
     }
     // Number with its unit (fields that want text such as "30 days" or "8 LPA").
     if (!hasWords) {
-      if (/lpa|lakh|ctc|compensation|salary/.test(l) && n < 1000) add(`${numeric[0]} LPA`);
+      if (!isMonthlyPay && /lpa|lakh|ctc|compensation|salary/.test(l) && n < 1000) add(`${numeric[0]} LPA`);
       if (/\bdays?\b/.test(l)) add(`${numeric[0]} days`);
-      if (/\bmonths?\b/.test(l)) add(`${numeric[0]} months`);
+      if (/\bmonths?\b/.test(l) && !isMonthlyPay) add(`${numeric[0]} months`);
       if (/\byears?\b/.test(l)) add(`${numeric[0]} years`);
     }
   }

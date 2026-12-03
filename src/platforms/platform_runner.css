@@ -204,6 +204,118 @@
   gap: 8px;
 }
 
+.mp-stats-row.mp-stats-row-3 {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
+/* Tabs */
+.mp-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--mp-border);
+  background: #fff;
+}
+
+.mp-tab {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 10px 12px;
+  font: 700 12px/1 var(--mp-font);
+  color: var(--mp-muted);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mp-tab.mp-active {
+  color: #1e3a8a;
+  border-bottom-color: #2563eb;
+}
+
+.mp-tab-count {
+  min-width: 16px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.mp-empty {
+  padding: 16px 12px;
+  color: var(--mp-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.mp-job-card {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+}
+
+.mp-job-card.mp-job-company {
+  background: rgba(59, 130, 246, 0.06);
+  border-color: rgba(59, 130, 246, 0.28);
+}
+
+.mp-job-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+  word-break: break-word;
+}
+
+.mp-job-title a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.mp-job-title a:hover {
+  text-decoration: underline;
+}
+
+.mp-job-tag {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.mp-job-sub,
+.mp-job-reason {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: #475569;
+  line-height: 1.35;
+}
+
+.mp-job-open {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: #2563eb;
+  color: #fff !important;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-decoration: none !important;
+}
+
+.mp-job-open:hover {
+  filter: brightness(1.06);
+}
+
 .mp-stat-card {
   padding: 10px;
   border-radius: 8px;

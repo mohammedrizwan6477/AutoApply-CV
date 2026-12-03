@@ -30,9 +30,43 @@
 
   let isRunning = false;
   let isPaused = false;
-  let runStats = { applied: 0, skipped: 0 };
+  let runStats = { applied: 0, skipped: 0, company: 0 };
   let liveSubmit = true;
   let cachedSettings = null;
+  let companyHeld = [];
+  let mpActiveTab = "feed";
+
+  function holdMpCompanyJob(job) {
+    if (!job?.title && !job?.url) return;
+    const key = String(job.url || job.title || "").trim().toLowerCase();
+    if (!key) return;
+    if (companyHeld.some((j) => String(j.url || j.title || "").trim().toLowerCase() === key)) return;
+    companyHeld.unshift({
+      title: job.title || "Company site job",
+      company: job.company || "",
+      url: job.url || "",
+      ts: new Date().toISOString(),
+    });
+    companyHeld = companyHeld.slice(0, 120);
+    runStats.company = companyHeld.length;
+    updateStats();
+    renderMpCompanyTab();
+    try {
+      chrome.runtime.sendMessage({
+        type: "CP_RECORD_OUTCOME",
+        outcomeType: "EXTERNAL",
+        data: {
+          provider: PLATFORM.id,
+          jobUrl: job.url || "",
+          pageUrl: job.url || location.href,
+          title: job.title || "",
+          company: job.company || "",
+          reasonCode: "HELD_COMPANY_SITE",
+          reason: "Company website job held for manual apply + AI suggestions",
+        },
+      });
+    } catch {}
+  }
 
   async function askAiAnswer(question, questionType = "text", options = [], jobContext = {}) {
     return new Promise((resolve) => {
@@ -182,8 +216,47 @@
   function updateStats() {
     const appEl = document.getElementById("mp-stat-applied");
     const skipEl = document.getElementById("mp-stat-skipped");
+    const companyEl = document.getElementById("mp-stat-company");
+    const companyBadge = document.getElementById("mp-count-company");
     if (appEl) appEl.textContent = String(runStats.applied);
     if (skipEl) skipEl.textContent = String(runStats.skipped);
+    if (companyEl) companyEl.textContent = String(companyHeld.length);
+    if (companyBadge) {
+      companyBadge.textContent = String(companyHeld.length);
+      companyBadge.hidden = !companyHeld.length;
+    }
+  }
+
+  function renderMpCompanyTab() {
+    const body = document.getElementById("mp-company-body");
+    if (!body) return;
+    if (!companyHeld.length) {
+      body.innerHTML = `<div class="mp-empty">No company-site jobs held yet. When a listing applies on the company website, it appears here for manual apply + AI suggestions.</div>`;
+      return;
+    }
+    body.innerHTML = companyHeld
+      .map((job) => {
+        const title = job.url
+          ? `<a href="${escapeHtml(job.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(job.title || "Company site job")}</a>`
+          : escapeHtml(job.title || "Company site job");
+        const sub = [job.company].filter(Boolean).map(escapeHtml).join(" · ");
+        const open = job.url
+          ? `<a class="mp-job-open" href="${escapeHtml(job.url)}" target="_blank" rel="noopener noreferrer">Open job</a>`
+          : "";
+        return `<div class="mp-job-card mp-job-company"><div class="mp-job-title">${title}<span class="mp-job-tag">Company site</span></div>${sub ? `<div class="mp-job-sub">${sub}</div>` : ""}<div class="mp-job-reason">Held for manual apply + AI suggestions</div>${open}</div>`;
+      })
+      .join("");
+  }
+
+  function setMpTab(tab) {
+    mpActiveTab = tab === "company" ? "company" : "feed";
+    const feedWrap = document.getElementById("mp-feed-wrap");
+    const companyWrap = document.getElementById("mp-company-wrap");
+    document.getElementById("mp-tab-feed")?.classList.toggle("mp-active", mpActiveTab === "feed");
+    document.getElementById("mp-tab-company")?.classList.toggle("mp-active", mpActiveTab === "company");
+    if (feedWrap) feedWrap.hidden = mpActiveTab !== "feed";
+    if (companyWrap) companyWrap.hidden = mpActiveTab !== "company";
+    if (mpActiveTab === "company") renderMpCompanyTab();
   }
 
   function setStatus(text, running = false) {
@@ -277,8 +350,13 @@
     const employer = s.recentEmployer || "";
     const title = s.currentJobTitle || "";
     const expYears = String(s.yearsOfExperienceAnswer || s.currentExperience || "2");
-    const currentCtc = s.currentCtc || "800000";
-    const expectedCtc = s.desiredSalary || "900000";
+    const toAnnual = (raw, fallback) => {
+      const n = Number(String(raw || "").replace(/[^0-9.]/g, ""));
+      if (!Number.isFinite(n) || n <= 0) return fallback;
+      return n > 0 && n < 1000 ? n * 100000 : n;
+    };
+    const currentCtcAnnual = toAnnual(s.currentCtc, 800000);
+    const expectedCtcAnnual = toAnnual(s.desiredSalary, 900000);
     const noticePeriod = s.noticePeriodDays ?? "0";
     const servingNotice = String(s.servingNoticePeriod || "No").trim() || "No";
     const lwd = s.lastWorkingDate || (String(noticePeriod) === "0" ? "Immediate" : "");
@@ -289,10 +367,12 @@
     const isoDob = s.dateOfBirth || "1997-06-15";
     const dobDisplay = `${s.dobDay || isoDob.split("-")[2] || "15"}/${s.dobMonth || isoDob.split("-")[1] || "06"}/${s.dobYear || isoDob.split("-")[0] || "1997"}`;
     const summary = s.professionalSummary || s.resumeText || "";
-    const toLpa = (rupees) => {
-      const n = Number(String(rupees).replace(/[^0-9.]/g, ""));
-      if (!Number.isFinite(n) || n <= 0) return "";
-      return String(Math.round((n / 100000) * 10) / 10).replace(/\.0$/, "");
+    const salaryForLabel = (annual, label, placeholder = "") => {
+      const text = `${label} ${placeholder}`;
+      const monthly = /\b(month|monthly|per month|in[- ]?hand|take[- ]?home)\b/i.test(text) && !/\b(lakh|lac|lpa|annual|annum|year)\b/i.test(text);
+      if (monthly) return String(Math.round(annual / 12));
+      if (/\b(lpa|lac|lakh|in\s*l)\b/i.test(text)) return String(Math.round((annual / 100000) * 10) / 10).replace(/\.0$/, "");
+      return String(Math.round(annual));
     };
 
     // 1. Text Inputs
@@ -334,14 +414,13 @@
         if (setValue(input, "0")) count++;
       } else if (/\b(years?\s*of\s*experience|total\s*experience)\b/.test(l)) {
         if (setValue(input, expYears)) count++;
-      } else if (/\b(current\s*ctc|current\s*salary|current\s*fixed)\b/.test(l)) {
-        const isLpa = /\b(lpa|lac|lakh|in\s*l)\b/.test(l) || String(input.getAttribute("placeholder") || "").toLowerCase().includes("lpa");
-        const val = isLpa ? toLpa(currentCtc) : (Number(currentCtc) < 100 ? String(Number(currentCtc) * 100000) : currentCtc);
-        if (setValue(input, val)) count++;
-      } else if (/\b(expected\s*ctc|desired\s*salary|expected\s*salary)\b/.test(l)) {
-        const isLpa = /\b(lpa|lac|lakh|in\s*l)\b/.test(l) || String(input.getAttribute("placeholder") || "").toLowerCase().includes("lpa");
-        const val = isLpa ? toLpa(expectedCtc) : (Number(expectedCtc) < 100 ? String(Number(expectedCtc) * 100000) : expectedCtc);
-        if (setValue(input, val)) count++;
+      } else if (/\b(current\s*ctc|current\s*salary|current\s*fixed|current\s*(?:pay|compensation))\b/.test(l)) {
+        if (setValue(input, salaryForLabel(currentCtcAnnual, l, input.placeholder || ""))) count++;
+      } else if (
+        /\b(expected\s*ctc|desired\s*salary|expected\s*salary|monthly\s*compensation|desired\s*compensation)\b/.test(l) ||
+        (/\b(month|monthly|per\s*month)\b/.test(l) && /\b(ctc|salary|compensation|pay)\b/.test(l))
+      ) {
+        if (setValue(input, salaryForLabel(expectedCtcAnnual, l, input.placeholder || ""))) count++;
       } else if (/\b(serving\s*notice)\b/.test(l)) {
         if (setValue(input, servingNotice)) count++;
       } else if (/\b(notice\s*period|notice)\b/.test(l)) {
@@ -611,10 +690,46 @@
   }
 
   const APPLY_LABEL_REGEX = /^(apply|easy\s*apply|quick\s*apply|apply\s*now|1-click\s*apply|fast\s*apply|interested|i'm\s*interested|im\s*interested|express\s*interest|send\s*interest|connect)$/i;
+  const COMPANY_APPLY_REGEX = /apply\s+on\s+(company|employer|external)|company\s+(site|website)|external\s+apply|apply\s+externally|continue\s+to\s+(company|apply)|apply\s+on\s+website|visit\s+company|employer\s+site/i;
 
   function isAlreadyAppliedText(txt) {
     if (!txt) return false;
     return /\b(applied|already\s*applied|interest\s*sent|expressed\s*interest|connected|contacted|under\s*review)\b/i.test(txt);
+  }
+
+  function getCardJobUrl(card) {
+    if (!card) return "";
+    const link = card.querySelector("a[href*='/job'], a[href*='/jobs'], a[href*='/opportunity'], a[href*='/opportunities'], a[href*='viewjob'], a[href*='jk=']");
+    const href = link?.href || "";
+    if (href && !/#$|javascript:/i.test(href)) return href;
+    return location.href;
+  }
+
+  function getCardCompany(card) {
+    if (!card) return "";
+    const el = card.querySelector("[class*='company' i], [data-testid*='company' i], [class*='employer' i]");
+    const text = (el?.innerText || "").trim();
+    return text.length > 1 && text.length < 80 ? text.split("\n")[0].trim() : "";
+  }
+
+  function findLabeledButton(root, regex) {
+    if (!root) return null;
+    const nodes = root.querySelectorAll("button, [role='button'], a.btn, a");
+    for (const b of nodes) {
+      if (b.disabled || b.offsetParent === null) continue;
+      if (b.closest("#mp-dock-panel, #mp-dock-toggle")) continue;
+      const txt = (b.innerText || b.getAttribute("aria-label") || "").trim();
+      if (!txt || isAlreadyAppliedText(txt)) continue;
+      if (/not\s*interested|save\s*for/i.test(txt)) continue;
+      if (regex.test(txt)) return b;
+    }
+    return null;
+  }
+
+  function getCompanySiteButton(card) {
+    const fromCard = findLabeledButton(card, COMPANY_APPLY_REGEX);
+    if (fromCard) return fromCard;
+    return findLabeledButton(document, COMPANY_APPLY_REGEX);
   }
 
   function getApplyButton(card) {
@@ -628,6 +743,7 @@
       // Skip negative, neutral or secondary buttons
       if (/not\s*interested|save\s*for/i.test(txt)) continue;
       if (isAlreadyAppliedText(txt)) continue;
+      if (COMPANY_APPLY_REGEX.test(txt)) continue;
 
       if (APPLY_LABEL_REGEX.test(txt)) {
         return b;
@@ -644,7 +760,7 @@
     );
     if (btn && !btn.disabled && !isAlreadyAppliedText(btn.innerText || "")) {
       const bTxt = (btn.innerText || "").trim();
-      if (!/not\s*interested|save\s*for/i.test(bTxt)) {
+      if (!/not\s*interested|save\s*for/i.test(bTxt) && !COMPANY_APPLY_REGEX.test(bTxt)) {
         return btn;
       }
     }
@@ -824,10 +940,35 @@
         }
 
         if (!applyBtn) {
+          const companyBtn = getCompanySiteButton(card);
+          if (companyBtn) {
+            holdMpCompanyJob({
+              title: jobTitle,
+              company: getCardCompany(card),
+              url: companyBtn.href || getCardJobUrl(card),
+            });
+            log(`Held "${jobTitle.slice(0, 32)}" in Company tab (company website apply).`, "info");
+            card.style.outline = "2px solid #2563eb";
+            await sleep(800);
+            continue;
+          }
           log(`No active apply / interest button found for "${jobTitle.slice(0, 32)}". Skipping.`, "warn");
           runStats.skipped++;
           updateStats();
           card.style.outline = "";
+          continue;
+        }
+
+        // Easy-apply path only — company-site CTAs are held, not auto-clicked.
+        if (COMPANY_APPLY_REGEX.test((applyBtn.innerText || applyBtn.getAttribute("aria-label") || "").trim())) {
+          holdMpCompanyJob({
+            title: jobTitle,
+            company: getCardCompany(card),
+            url: applyBtn.href || getCardJobUrl(card),
+          });
+          log(`Held "${jobTitle.slice(0, 32)}" in Company tab (company website apply).`, "info");
+          card.style.outline = "2px solid #2563eb";
+          await sleep(800);
           continue;
         }
 
@@ -966,7 +1107,7 @@
           <input type="checkbox" id="mp-live-toggle" checked style="cursor:pointer;" />
         </div>
 
-        <div class="mp-stats-row">
+        <div class="mp-stats-row mp-stats-row-3">
           <div class="mp-stat-card">
             <div class="mp-stat-num" id="mp-stat-applied">0</div>
             <div class="mp-stat-lbl">Applied</div>
@@ -975,18 +1116,32 @@
             <div class="mp-stat-num" id="mp-stat-skipped">0</div>
             <div class="mp-stat-lbl">Skipped</div>
           </div>
+          <div class="mp-stat-card">
+            <div class="mp-stat-num" id="mp-stat-company">0</div>
+            <div class="mp-stat-lbl">Company</div>
+          </div>
         </div>
       </div>
 
-      <div class="mp-log-wrap">
+      <div class="mp-tabs">
+        <button id="mp-tab-feed" class="mp-tab mp-active" type="button">Activity</button>
+        <button id="mp-tab-company" class="mp-tab" type="button" title="Company website jobs held for manual apply">Company <b class="mp-tab-count" id="mp-count-company" hidden>0</b></button>
+      </div>
+
+      <div class="mp-log-wrap" id="mp-feed-wrap">
         <div class="mp-log-head">Real-Time Activity</div>
         <div class="mp-log-body" id="mp-log-body">
-          <div class="mp-log-item mp-info">Ready on ${escapeHtml(PLATFORM.name)}. Click Start to begin auto-applying.</div>
+          <div class="mp-log-item mp-info">Ready on ${escapeHtml(PLATFORM.name)}. Click Start to begin auto-applying. Company-site jobs go to the Company tab.</div>
         </div>
+      </div>
+      <div class="mp-log-wrap" id="mp-company-wrap" hidden>
+        <div class="mp-log-head">Company site · Manual apply</div>
+        <div class="mp-log-body" id="mp-company-body"></div>
       </div>
     `;
 
     document.body.appendChild(panel);
+    renderMpCompanyTab();
 
     // Close button click
     panel.querySelector("#mp-close-btn")?.addEventListener("click", () => {
@@ -1001,6 +1156,9 @@
         try { localStorage.removeItem("cpPanelClosedManual"); } catch {}
       }
     });
+
+    panel.querySelector("#mp-tab-feed")?.addEventListener("click", () => setMpTab("feed"));
+    panel.querySelector("#mp-tab-company")?.addEventListener("click", () => setMpTab("company"));
 
     // Button actions
     panel.querySelector("#mp-btn-start").addEventListener("click", async () => {

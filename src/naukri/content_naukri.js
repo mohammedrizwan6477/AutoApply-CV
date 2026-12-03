@@ -14,7 +14,9 @@
  * keywords, exclude words, blacklisted companies, experience), then for each one:
  *   highlight the card --> job page --(click Apply, answer the recruiter chatbot)--> Naukri's confirmation
  *   page (/myapply/saveApply, result in the URL) --> back to the results --(20-45 s)--> next job.
- * The run state lives in sessionStorage (survives the page changes, ends with the tab).
+ * The run state lives in chrome.storage.local (shared across Naukri tabs) with an in-memory cache
+ * for synchronous reads — so switching Chrome tabs or opening another Naukri listing does not
+ * "turn off" the run. sessionStorage is only a same-tab boot cache.
  * Selectors and limits: docs/NAUKRI_RESEARCH.md.
  */
 
@@ -130,8 +132,65 @@ function naukriWrite(storage, key, value) {
   }
 }
 
-const loadNaukriRun = () => naukriRead(sessionStorage, NAUKRI_RUN_KEY, null);
-const saveNaukriRun = (run) => naukriWrite(sessionStorage, NAUKRI_RUN_KEY, run);
+// ------------------------------------------------------------------ run state (chrome.storage.local, cached)
+// Shared across every Naukri tab in the browser — sessionStorage alone made the run look "off"
+// when the user switched tabs. Writes flush async; navigation waits for the last write.
+const naukriStore = { run: null, writes: Promise.resolve() };
+const NAUKRI_PAGE_ID = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+function loadNaukriStore() {
+  return new Promise((resolve) => {
+    try {
+      chrome.storage.local.get([NAUKRI_RUN_KEY], (data) => {
+        void chrome.runtime.lastError;
+        let run = data?.[NAUKRI_RUN_KEY] || null;
+        // Migrate an in-progress same-tab run from the older sessionStorage key once.
+        if (!run) {
+          const legacy = naukriRead(sessionStorage, NAUKRI_RUN_KEY, null);
+          if (legacy && (legacy.status === "running" || legacy.status === "paused")) {
+            run = legacy;
+            try {
+              chrome.storage.local.set({ [NAUKRI_RUN_KEY]: legacy }, () => void chrome.runtime.lastError);
+            } catch {}
+          }
+        }
+        naukriStore.run = run;
+        if (run) naukriWrite(sessionStorage, NAUKRI_RUN_KEY, run);
+        resolve();
+      });
+    } catch {
+      naukriStore.run = naukriRead(sessionStorage, NAUKRI_RUN_KEY, null);
+      resolve();
+    }
+  });
+}
+
+function naukriPersist(key, value) {
+  naukriStore.writes = naukriStore.writes.then(
+    () =>
+      new Promise((resolve) => {
+        try {
+          if (value === null) chrome.storage.local.remove(key, () => resolve());
+          else chrome.storage.local.set({ [key]: value }, () => resolve());
+        } catch {
+          resolve();
+        }
+      })
+  );
+}
+
+const loadNaukriRun = () => naukriStore.run;
+
+function saveNaukriRun(run) {
+  if (run) run.writer = NAUKRI_PAGE_ID;
+  naukriStore.run = run || null;
+  naukriWrite(sessionStorage, NAUKRI_RUN_KEY, run);
+  try {
+    naukriPersist(NAUKRI_RUN_KEY, run ? JSON.parse(JSON.stringify(run)) : null);
+  } catch {
+    naukriPersist(NAUKRI_RUN_KEY, run || null);
+  }
+}
 
 /** Live applications sent today (resets each day). */
 function naukriAppliedToday() {
@@ -445,7 +504,7 @@ const naukriFlagIcon = (name, color) =>
 const NAUKRI_FLAG_STYLES = {
   easy: { text: "Easy Apply", sub: "AutoApply CV can apply", color: "#4f38e0", bg: "#f4f2ff", border: "#d4ccff", icon: "bolt", iconColor: "#6047f5" },
   "easy-questions": { text: "Easy Apply · recruiter questions", sub: "answered from your answer bank", color: "#4f38e0", bg: "#f4f2ff", border: "#d4ccff", icon: "chat", iconColor: "#6047f5" },
-  company: { text: "Apply on company site", sub: "AutoApply CV skips it", color: "#4b5563", bg: "#f9fafb", border: "#e5e7eb", icon: "external", iconColor: "#9ca3af" },
+  company: { text: "Company site · Held", sub: "Open Company tab to apply manually", color: "#1d4ed8", bg: "#eff6ff", border: "#bfdbfe", icon: "external", iconColor: "#2563eb" },
   applied: { text: "Already applied", sub: "", color: "#047857", bg: "#ecfdf5", border: "#a7f3d0", icon: "check", iconColor: "#10b981" },
   "applied-run": { text: "Applied by AutoApply CV", sub: "", color: "#047857", bg: "#ecfdf5", border: "#a7f3d0", icon: "check", iconColor: "#10b981" },
   // This run's result for the job, with its reason ("Needs 6+ years (you have 4)").
@@ -618,7 +677,8 @@ function pollNaukriQuota() {
 
 /** Send a result to the portal (Applications tracker; APPLIED is what gets charged). */
 function reportNaukriOutcome(job, outcome, detail) {
-  const outcomeType = { applied: "APPLIED", failed: "FAILED" }[outcome] || "SKIPPED";
+  const isCompany = outcome === "external" || outcome === "company";
+  const outcomeType = { applied: "APPLIED", failed: "FAILED", external: "EXTERNAL", company: "EXTERNAL" }[outcome] || "SKIPPED";
   const jobUrl = String(job.url || "").split("?")[0] || (job.jobId ? `https://www.naukri.com/job-listings-${job.jobId}` : "");
   void naukriMessage({
     type: "CP_RECORD_OUTCOME",
@@ -631,7 +691,7 @@ function reportNaukriOutcome(job, outcome, detail) {
       pageUrl: jobUrl,
       title: job.title || "",
       company: job.company || "",
-      reasonCode: outcome === "applied" ? "SUBMITTED" : outcome === "failed" ? "FAILED" : "SKIPPED",
+      reasonCode: outcome === "applied" ? "SUBMITTED" : outcome === "failed" ? "FAILED" : isCompany ? "HELD_COMPANY_SITE" : "SKIPPED",
       reason: String(detail || "").slice(0, 200),
     },
   }).then(() => {
@@ -1077,6 +1137,10 @@ async function startNaukriRun() {
     nextAt: Date.now(),
     results: [],
     feed: (existing?.feed || []).slice(-40),
+    startedAt: Date.now(),
+    progressAt: Date.now(),
+    hiddenAt: null,
+    companyHeld: Array.isArray(existing?.companyHeld) ? existing.companyHeld : [],
   };
   saveNaukriRun(run);
   addNaukriFeed(
@@ -1120,6 +1184,7 @@ async function queueNaukriPage(run) {
     if (!job.jobId || done.has(job.jobId) || queue.some((q) => q.jobId === job.jobId) || job.applied) continue;
     if (job.type === "company") {
       company += 1;
+      holdNaukriCompanyJob(run, job);
       continue;
     }
     const reason = naukriFilterReason(job, settings);
@@ -1186,9 +1251,11 @@ function resumeNaukriRun() {
   if (!run || run.status !== "paused") return;
   run.status = "running";
   run.nextAt = Date.now();
+  run.progressAt = Date.now();
+  run.hiddenAt = null;
   saveNaukriRun(run);
   addNaukriFeed(ICONS.play, "Resumed.");
-  if (isNaukriJobPage() && run.returnUrl) naukriGoTo(run.returnUrl);
+  if (isNaukriJobPage() && run.returnUrl) void naukriGoTo(run.returnUrl);
 }
 
 function stopNaukriRun(reason) {
@@ -1196,6 +1263,7 @@ function stopNaukriRun(reason) {
   if (!run || run.status === "done" || run.status === "stopped") return;
   run.status = "stopped";
   run.phase = null;
+  run.endedAt = Date.now();
   saveNaukriRun(run);
   addNaukriFeed(ICONS.stop, reason || "Stopped.");
 }
@@ -1204,6 +1272,7 @@ function finishNaukriRun() {
   const run = loadNaukriRun();
   if (!run) return;
   run.status = "done";
+  run.endedAt = Date.now();
   saveNaukriRun(run);
   const count = (outcome) => run.results.filter((r) => r.outcome === outcome).length;
   addNaukriFeed(
@@ -1214,7 +1283,8 @@ function finishNaukriRun() {
 
 function recordNaukriResult(run, job, outcome, detail) {
   run.results.push({ jobId: job.jobId, url: job.url, title: job.title, company: job.company, outcome, detail, ts: naukriTime() });
-  reportNaukriOutcome(job, outcome, detail);
+  // EXTERNAL already reported by holdNaukriCompanyJob — avoid double portal history.
+  if (outcome !== "external" && outcome !== "company") reportNaukriOutcome(job, outcome, detail);
   run.index += 1;
   run.phase = null;
   run.nextAt = Date.now() + naukriRandom(NAUKRI_PACE_MS);
@@ -1223,6 +1293,25 @@ function recordNaukriResult(run, job, outcome, detail) {
   run.naukriSaid = null;
   // Tester mode (src/tester/tester.js): a failure pauses the run on the broken page.
   if (typeof cpTesterNoteOutcome === "function" && cpTesterNoteOutcome(outcome, job, detail)) run.status = "paused";
+  saveNaukriRun(run);
+}
+
+/** Persist a company-site job into the Company tab (once per jobId). */
+function holdNaukriCompanyJob(run, job) {
+  if (!run || !job?.jobId) return;
+  if (!Array.isArray(run.companyHeld)) run.companyHeld = [];
+  if (run.companyHeld.some((j) => j.jobId === job.jobId)) return;
+  run.companyHeld.unshift({
+    jobId: job.jobId,
+    url: job.url || "",
+    title: job.title || "",
+    company: job.company || "",
+    redirectHost: job.redirectHost || "",
+    type: "company",
+    ts: naukriTime(),
+  });
+  run.companyHeld = run.companyHeld.slice(0, 120);
+  reportNaukriOutcome(job, "external", job.redirectHost ? `Applies on ${job.redirectHost}` : "Company website job held for manual apply");
   saveNaukriRun(run);
 }
 
@@ -1380,8 +1469,139 @@ const NAUKRI_UNMATCHED_SKILLS = [
   { name: "Native Mobile", regex: /\b(swift|swiftui|kotlin|flutter|dart|objective-c|xcode|android\s+sdk)\b/i, exclude: /\b(react\s*native)\b/i },
   { name: "Angular / Vue", regex: /\b(angular|angularjs|vue|vue\.js|vuejs|svelte)\b/i },
   { name: "Golang / Rust", regex: /\b(golang|go\s+lang|rust|scala|perl)\b/i },
-  { name: "QA / Testing Only", regex: /\b(manual\s+testing|selenium|appium|cypress\s+automation|cucumber|jmeter|sdet)\b/i }
+  { name: "QA / Testing Only", regex: /\b(manual\s+testing|selenium|appium|cypress\s+automation|cucumber|jmeter|sdet)\b/i },
+  { name: "Django / Celery", regex: /\b(django|drf|django\s*rest|celery)\b/i, exclude: /\b(python|postgresql|postgres|redis|rest\s*api)\b/i }
 ];
+
+/** Named technologies we can score from profile / screeningAnswers. */
+const NAUKRI_SKILL_ALIASES = [
+  { keys: ["javascript", "js", "es6"], answers: ["javascript_experience"], skills: ["javascript", "javascript (es6+)"] },
+  { keys: ["typescript", "ts"], answers: ["typescript_experience"], skills: ["typescript"] },
+  { keys: ["react", "react.js", "reactjs"], answers: ["react_experience"], skills: ["react.js", "react", "reactjs"] },
+  { keys: ["next", "next.js", "nextjs"], answers: ["nextjs_experience"], skills: ["next.js", "nextjs"] },
+  { keys: ["node", "node.js", "nodejs"], answers: ["nodejs_experience"], skills: ["node.js", "nodejs"] },
+  { keys: ["python"], answers: ["python_experience"], skills: ["python"] },
+  { keys: ["sql", "postgresql", "postgres", "psql"], answers: ["sql_experience", "postgresql_experience", "postgres_experience"], skills: ["postgresql", "sql", "postgres"] },
+  { keys: ["mongodb", "mongo"], answers: ["mongodb_experience"], skills: ["mongodb", "mongo"] },
+  { keys: ["graphql"], answers: ["graphql_experience"], skills: ["graphql"] },
+  { keys: ["rest", "rest api", "rest apis", "api"], answers: ["rest_experience", "api_experience"], skills: ["rest apis", "rest api", "api"] },
+  { keys: ["aws"], answers: ["aws_experience"], skills: ["aws"] },
+  { keys: ["docker"], answers: ["docker_experience"], skills: ["docker"] },
+  { keys: ["redux"], answers: ["redux_experience"], skills: ["redux", "redux toolkit"] },
+  { keys: ["django", "drf", "django rest"], answers: ["django_experience"], skills: ["django"] },
+  { keys: ["celery"], answers: ["celery_experience"], skills: ["celery"] },
+  { keys: ["redis"], answers: ["redis_experience"], skills: ["redis"] },
+  { keys: ["fastapi"], answers: ["fastapi_experience"], skills: ["fastapi"] },
+  { keys: ["express"], answers: ["express_experience"], skills: ["express.js", "express"] }
+];
+
+function naukriTotalExpYears(settings) {
+  const s = settings || {};
+  const fromAnswer = Number(String(s.yearsOfExperienceAnswer || "").replace(/[^\d.]/g, ""));
+  if (Number.isFinite(fromAnswer) && fromAnswer > 0) return fromAnswer;
+  const fromCurrent = Number(s.currentExperience);
+  if (Number.isFinite(fromCurrent) && fromCurrent > 0) return fromCurrent;
+  return 3.8;
+}
+
+function naukriUserSkillSet(settings) {
+  const s = settings || {};
+  return new Set(
+    (Array.isArray(s.skills) ? s.skills : [])
+      .map((x) => naukriNorm(x))
+      .filter(Boolean)
+  );
+}
+
+function naukriYearsForSkillToken(token, settings) {
+  const s = settings || {};
+  const bank = s.screeningAnswers && typeof s.screeningAnswers === "object" ? s.screeningAnswers : {};
+  const total = naukriTotalExpYears(s);
+  const skillSet = naukriUserSkillSet(s);
+  const t = naukriNorm(token);
+  if (!t) return 0;
+
+  for (const row of NAUKRI_SKILL_ALIASES) {
+    if (!row.keys.some((k) => t === naukriNorm(k) || t.includes(naukriNorm(k)) || naukriNorm(k).includes(t))) continue;
+    for (const key of row.answers) {
+      const raw = bank[key];
+      const n = Number(String(raw || "").replace(/[^\d.]/g, ""));
+      if (Number.isFinite(n) && n >= 0) return Math.min(n, total);
+    }
+    if (row.skills.some((sk) => skillSet.has(naukriNorm(sk)) || [...skillSet].some((u) => u.includes(naukriNorm(sk)) || naukriNorm(sk).includes(u)))) {
+      return Math.min(total, total);
+    }
+    return 0;
+  }
+
+  // Generic: skill present in profile → total years; otherwise 0
+  if ([...skillSet].some((u) => u === t || u.includes(t) || t.includes(u))) return total;
+  return 0;
+}
+
+/** Pull technology names from a recruiter chat question. */
+function naukriExtractSkillTokens(question) {
+  const q = String(question || "");
+  const found = [];
+  const push = (raw) => {
+    const t = naukriNorm(raw);
+    if (!t || t.length < 2) return;
+    if (found.some((f) => f === t)) return;
+    found.push(t);
+  };
+  for (const row of NAUKRI_SKILL_ALIASES) {
+    for (const key of row.keys) {
+      const re = new RegExp(`\\b${String(key).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+")}\\b`, "i");
+      if (re.test(q)) push(key);
+    }
+  }
+  // Catch leftover Title-Case / dotted tech tokens (e.g. "Kafka", "Next.js")
+  const extras = q.match(/\b[A-Z][A-Za-z0-9+#.]{1,24}\b/g) || [];
+  for (const extra of extras) {
+    if (/^(how|many|years|have|with|and|the|you|your|this|that|from|for|are|does|do|in|of|to|a|an|or)$/i.test(extra)) continue;
+    push(extra);
+  }
+  return found;
+}
+
+/**
+ * Profile-backed answer for skill years / Yes-No tech questions in the Naukri chatbot.
+ * Returns "" when the question is not a skill question.
+ */
+function naukriSkillQuestionAnswer(question, type, settings) {
+  const q = String(question || "");
+  if (!/\b(experience|worked with|hands[- ]on|knowledge of|proficien|familiar|integrated|years?)\b/i.test(q)) {
+    return "";
+  }
+  const tokens = naukriExtractSkillTokens(q);
+  if (!tokens.length) return "";
+
+  const years = tokens.map((t) => naukriYearsForSkillToken(t, settings));
+  const known = years.filter((n) => n > 0);
+  const unknownCount = years.length - known.length;
+  const wantsYears = /\b(how many years|years? of|years'? experience|hands[- ]on experience)\b/i.test(q) || type === "number";
+  const wantsYesNo =
+    /^(do you|have you|are you|can you)\b/i.test(q.trim()) ||
+    /\b(do you have|have you|are you familiar|can you)\b/i.test(q);
+
+  if (wantsYears) {
+    if (!known.length) return "0";
+    // If most named skills are unknown (e.g. PostgreSQL + Celery + Redis with only Postgres known),
+    // answer 0 instead of over-claiming the whole stack.
+    if (tokens.length >= 2 && unknownCount / tokens.length > 0.5) return "0";
+    const value = Math.min(...known);
+    return String(Math.round(value * 10) / 10).replace(/\.0$/, "");
+  }
+
+  if (wantsYesNo || type === "radio" || type === "select") {
+    if (!known.length) return "No";
+    if (tokens.length >= 2 && unknownCount / tokens.length > 0.5) return "No";
+    return "Yes";
+  }
+
+  if (!known.length) return "0";
+  return String(Math.round(Math.min(...known) * 10) / 10).replace(/\.0$/, "");
+}
 
 function isNaukriUnmatchedSkillQuestion(text, settings) {
   if (!text) return null;
@@ -1390,10 +1610,14 @@ function isNaukriUnmatchedSkillQuestion(text, settings) {
                   /^(how many years|do you have experience|have you worked)/i.test(q);
   if (!isSkill) return null;
 
+  // If the profile already scores at least one named skill, do not treat as unmatched skip.
+  const skillAnswer = naukriSkillQuestionAnswer(text, "text", settings || {});
+  if (skillAnswer && skillAnswer !== "0" && skillAnswer !== "No") return null;
+
   for (const item of NAUKRI_UNMATCHED_SKILLS) {
     if (item.exclude && item.exclude.test(q)) continue;
     if (item.regex.test(q)) {
-      const mentionsCore = /\b(react|next\.js|node|typescript|javascript|python|mongodb|postgresql|graphql)\b/i.test(q);
+      const mentionsCore = /\b(react|next\.js|node|typescript|javascript|python|mongodb|postgresql|postgres|graphql|rest\s*apis?)\b/i.test(q);
       if (!mentionsCore) return item.name;
     }
   }
@@ -1401,39 +1625,36 @@ function isNaukriUnmatchedSkillQuestion(text, settings) {
   return null;
 }
 
-/** Answer bank first, then AI from the resume (background CP_AI_ANSWER, shared with LinkedIn). */
+/** Profile / skill bank first, then AI (background CP_AI_ANSWER). */
 async function askNaukriAnswer(question, type, options) {
-  const bgAnswer = await new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(""), 20000);
-    try {
-      chrome.runtime.sendMessage({ type: "CP_AI_ANSWER", question, questionType: type, options, jobContext: { source: "naukri" } }, (response) => {
-        void chrome.runtime.lastError;
-        clearTimeout(timer);
-        resolve(response?.ok ? String(response.answer || "").trim() : "");
-      });
-    } catch {
-      clearTimeout(timer);
-      resolve("");
-    }
-  });
-
-  if (bgAnswer) return bgAnswer;
-
-  // Local fallback from candidate profile / settings if background is slow
   const s = naukriUserSettings || {};
-  const exp =
-    String(s.yearsOfExperienceAnswer || "").replace(/[^\d.]/g, "") ||
-    (Number(s.currentExperience) >= 0 ? String(Number(s.currentExperience)) : "3.8");
-  const currentCtc = Number(String(s.currentCtc || "800000").replace(/[^0-9.]/g, "")) || 800000;
-  const expectedCtc = Number(String(s.desiredSalary || "900000").replace(/[^0-9.]/g, "")) || 900000;
+  const exp = String(naukriTotalExpYears(s));
+  const toAnnual = (raw, fallback) => {
+    const n = Number(String(raw || "").replace(/[^0-9.]/g, ""));
+    if (!Number.isFinite(n) || n <= 0) return fallback;
+    return n > 0 && n < 1000 ? n * 100000 : n;
+  };
+  const currentCtc = toAnnual(s.currentCtc, 800000);
+  const expectedCtc = toAnnual(s.desiredSalary, 900000);
   const toLpa = (n) => String(Math.round((n / 100000) * 10) / 10).replace(/\.0$/, "");
+  const salaryForQuestion = (annual, question) => {
+    const q = String(question || "");
+    const monthly = /\b(month|monthly|per month|in[- ]?hand|take[- ]?home)\b/i.test(q) && !/\b(lakh|lac|lpa|annual|annum|year)\b/i.test(q);
+    if (monthly) return String(Math.round(annual / 12));
+    if (/\blpa|lacs?|lakhs?\b/i.test(q)) return toLpa(annual);
+    return String(Math.round(annual));
+  };
   const noticeDays = String(s.noticePeriodDays ?? "0");
   const servingNotice = String(s.servingNoticePeriod || (noticeDays === "0" ? "No" : "Yes")).trim();
   const preferredCities = Array.isArray(s.filterLocations) && s.filterLocations.length
     ? s.filterLocations.join(", ")
     : String(s.screeningAnswers?.preferred_locations || "Pune, Mumbai, Hyderabad, Bengaluru, Remote");
 
-  // Check unmatched foreign skills first
+  // Exact skill / years answers from profile before AI — stops inventing Django/Celery years.
+  const skillAnswer = naukriSkillQuestionAnswer(question, type, s);
+  if (skillAnswer !== "") return skillAnswer;
+
+  // Check unmatched foreign skills before AI
   if (isNaukriUnmatchedSkillQuestion(question, s)) {
     if (/\b(years?|how (many|long))\b/i.test(question) || type === "number") return "0";
     return "No";
@@ -1491,12 +1712,15 @@ async function askNaukriAnswer(question, type, options) {
     if (/\bin days\b/i.test(question) || type === "number") return noticeDays;
     return noticeDays === "0" ? "Immediate" : `${noticeDays} Days`;
   }
-  // 4. CTC / salary (profile: 8 LPA current, 9 LPA expected — never hardcode 12/16)
-  if (/\b(current ctc|current salary|present (?:ctc|salary))\b/i.test(question)) {
-    return /\blpa|lacs?|lakhs?\b/i.test(question) ? toLpa(currentCtc) : String(Math.round(currentCtc));
+  // 4. CTC / salary — match unit (monthly / LPA / annual). Never put annual into a monthly field.
+  if (/\b(current ctc|current salary|present (?:ctc|salary)|current (?:pay|compensation))\b/i.test(question)) {
+    return salaryForQuestion(currentCtc, question);
   }
-  if (/\b(expected ctc|expected salary|desired (?:ctc|salary))\b/i.test(question)) {
-    return /\blpa|lacs?|lakhs?\b/i.test(question) ? toLpa(expectedCtc) : String(Math.round(expectedCtc));
+  if (
+    /\b(expected ctc|expected salary|desired (?:ctc|salary)|expected (?:pay|compensation)|monthly compensation|desired compensation|salary expectation)\b/i.test(question) ||
+    (/\b(monthly|per month)\b/i.test(question) && /\b(ctc|salary|compensation|pay)\b/i.test(question))
+  ) {
+    return salaryForQuestion(expectedCtc, question);
   }
   // 5. Job Preferences
   if (/\b(preferred job|job preference|job type|employment type)\b/i.test(question)) {
@@ -1530,7 +1754,27 @@ async function askNaukriAnswer(question, type, options) {
       `Full Stack Developer with ${exp} years of experience building scalable web applications with React.js, Next.js, TypeScript, Node.js, PostgreSQL, and AWS.`
     );
   }
-  // Broad experience catch-all LAST so notice/CTC/DOB are not overwritten
+
+  // AI only after exact profile / skill answers — keeps chatbot details truthful.
+  const bgAnswer = await new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(""), 12000);
+    try {
+      chrome.runtime.sendMessage(
+        { type: "CP_AI_ANSWER", question, questionType: type, options, jobContext: { source: "naukri" } },
+        (response) => {
+          void chrome.runtime.lastError;
+          clearTimeout(timer);
+          resolve(response?.ok ? String(response.answer || "").trim() : "");
+        }
+      );
+    } catch {
+      clearTimeout(timer);
+      resolve("");
+    }
+  });
+  if (bgAnswer) return bgAnswer;
+
+  // Broad experience catch-all LAST so notice/CTC/DOB/skills are not overwritten
   if (/\b(experience|worked|years?)\b/i.test(question)) {
     return exp;
   }
@@ -1626,32 +1870,75 @@ async function fillNaukriAnswer(question, answer, { allowSkip = false } = {}) {
       value = String(Math.round((rupees / 100000) * 10) / 10);
     }
 
+    // Years questions often expect a bare number ("2"), not "2 years".
+    if (/\b(how many years|years? of|hands[- ]on experience)\b/i.test(question.text)) {
+      const yearsOnly = value.match(/-?\d+(?:\.\d+)?/);
+      if (yearsOnly) value = yearsOnly[0];
+    }
+
     // If input is type="date", ensure format is YYYY-MM-DD
     if (box.type === "date") {
       const m = value.match(/(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
       if (m) {
-        value = `${m[3]}-${String(m[2]).padStart(2, '0')}-${String(m[1]).padStart(2, '0')}`;
+        value = `${m[3]}-${String(m[2]).padStart(2, "0")}-${String(m[1]).padStart(2, "0")}`;
       } else if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
         value = String(naukriUserSettings?.dateOfBirth || "1997-06-15");
       }
     }
-    box.focus();
 
-    if ("value" in box) {
-      box.value = value;
+    box.focus();
+    box.click?.();
+
+    const isEditable = box.isContentEditable || box.getAttribute?.("contenteditable") === "true" || box.classList?.contains("textArea");
+    if (isEditable) {
+      // Naukri chatbot uses a contenteditable "Type message here..." box — native value setters do nothing.
+      try {
+        const selection = window.getSelection();
+        const range = document.createRange();
+        range.selectNodeContents(box);
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+      } catch {}
+      let inserted = false;
+      try {
+        inserted = document.execCommand("insertText", false, value);
+      } catch {
+        inserted = false;
+      }
+      if (!inserted) {
+        box.textContent = value;
+        box.innerText = value;
+      }
+      box.dispatchEvent(new InputEvent("input", { bubbles: true, cancelable: true, inputType: "insertText", data: value }));
       box.dispatchEvent(new Event("input", { bubbles: true }));
       box.dispatchEvent(new Event("change", { bubbles: true }));
+      box.dispatchEvent(new Event("blur", { bubbles: true }));
+    } else if ("value" in box) {
+      const proto = box instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+      if (setter) setter.call(box, value);
+      else box.value = value;
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      box.dispatchEvent(new Event("change", { bubbles: true }));
+      box.dispatchEvent(new Event("blur", { bubbles: true }));
+    } else {
+      box.textContent = value;
+      box.dispatchEvent(new InputEvent("input", { bubbles: true, data: value }));
     }
 
-    document.execCommand("selectAll", false);
-    if (!document.execCommand("insertText", false, value)) {
-      box.textContent = value;
-      box.innerText = value;
+    // Confirm the box actually holds the answer; retry once if Naukri wiped it.
+    const readBack = () => naukriClean(box.value || box.innerText || box.textContent || "");
+    if (!readBack()) {
+      if (isEditable) {
+        box.textContent = value;
+        box.innerText = value;
+      } else if ("value" in box) {
+        box.value = value;
+      }
+      box.dispatchEvent(new InputEvent("input", { bubbles: true, data: value }));
+      box.dispatchEvent(new Event("input", { bubbles: true }));
     }
-    box.dispatchEvent(new InputEvent("input", { bubbles: true, data: value }));
-    box.dispatchEvent(new Event("input", { bubbles: true }));
-    box.dispatchEvent(new Event("change", { bubbles: true }));
-    return value;
+    return readBack() || value;
   }
   return "";
 }
@@ -1665,10 +1952,16 @@ function naukriSendWrapper(root) {
   const all = [
     ...(container.querySelectorAll("[id^='sendMsg__']") || []),
     ...(container.querySelectorAll(".sendMsg, .saveBtn, .save-btn, button.sendMsg, .sendMsgbtn_container button") || []),
-    ...Array.from(container.querySelectorAll("button, [role='button'], .btn")).filter((b) => /^(save|send)$/i.test(naukriClean(b.textContent || ""))),
+    ...Array.from(container.querySelectorAll("button, [role='button'], .btn, a")).filter((b) => {
+      const txt = naukriClean(b.textContent || b.getAttribute?.("aria-label") || "");
+      return /^(save|send|submit|continue|next)$/i.test(txt);
+    }),
     ...document.querySelectorAll("[id^='sendMsg__']")
   ];
-  return all.find((el) => el.getBoundingClientRect().width > 0) || all[0] || null;
+  return all.find((el) => {
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 && !el.classList?.contains("disabled") && !el.disabled;
+  }) || all.find((el) => el.getBoundingClientRect().width > 0) || all[0] || null;
 }
 
 /**
@@ -1994,26 +2287,34 @@ async function answerNaukriChatbot() {
       continue;
     }
 
-    const unmatched = isNaukriUnmatchedSkillQuestion(question.text, naukriUserSettings);
-    if (unmatched) {
-      addNaukriFeed(ICONS.alert, `Skipping job: question asks for unmatched skill "<strong>${naukriEscape(unmatched)}</strong>". Not filling fields.`);
-      try {
-        const closeBtn = (naukriChatbot() || root).querySelector(".crossIcon, .close-btn, .chatbot_cross, [class*='close' i], [aria-label*='close' i]");
-        if (closeBtn) naukriPress(closeBtn);
-      } catch {}
-      return "skip-unmatched-skill";
-    }
-
     addNaukriFeed(ICONS.edit, `Recruiter asks: <strong>${naukriEscape(question.text)}</strong>`);
     const reading = naukriRandom(NAUKRI_READ_QUESTION_MS);
     setNaukriWait("Reading the question", reading);
-    const [answer] = await Promise.all([askNaukriAnswer(question.text, question.type, question.options.map((o) => o.text).filter((t) => !NAUKRI_SKIP_OPTION.test(naukriClean(t)))), naukriSleep(reading)]);
+    // Always answer in-chat from profile (0 / No for unmatched skills). Do not abandon mid-application.
+    const unmatched = isNaukriUnmatchedSkillQuestion(question.text, naukriUserSettings);
+    if (unmatched) {
+      addNaukriFeed(ICONS.alert, `Unmatched skill "<strong>${naukriEscape(unmatched)}</strong>" — answering 0 / No from your profile.`);
+    }
+    const [answer] = await Promise.all([
+      askNaukriAnswer(
+        question.text,
+        question.type,
+        question.options.map((o) => o.text).filter((t) => !NAUKRI_SKIP_OPTION.test(naukriClean(t)))
+      ),
+      naukriSleep(reading)
+    ]);
     const entered = answer ? await fillNaukriAnswer(question, answer) : "";
     let moved = null;
     if (entered) {
       addNaukriFeed(ICONS.check, `Answered: ${naukriEscape(entered)}`);
       await naukriSleep(naukriRandom(NAUKRI_BEFORE_SAVE_MS));
-      await sendNaukriAnswer(root, question);
+      const sent = await sendNaukriAnswer(root, question);
+      if (!sent) {
+        // Retry Save once — Naukri sometimes keeps Save disabled until a second input event.
+        await naukriSleep(400);
+        await fillNaukriAnswer(readNaukriQuestion(naukriChatbot() || root), entered);
+        await sendNaukriAnswer(root, question);
+      }
       moved = await naukriQuestionChanged(question, 15000);
     }
     if (!moved) {
@@ -2095,7 +2396,10 @@ async function applyOnNaukriJobPage(run) {
   const found = ready.ok ? ready.value : null;
   if (!found) return finishNaukriJob(run, job, "failed", "The job page didn't show an Apply button, even after waiting for it to load.");
   if (found.alreadyApplied) return finishNaukriJob(run, job, "skipped", "Already applied.");
-  if (!found.apply && found.companySite) return finishNaukriJob(run, job, "skipped", "Applies on the company site.");
+  if (!found.apply && found.companySite) {
+    holdNaukriCompanyJob(run, { ...job, type: "company" });
+    return finishNaukriJob(run, job, "external", "Held in Company tab for manual apply + AI suggestions.");
+  }
 
   // The live Apply button, once it can really be clicked: visible, enabled, still, not covered.
   const located = await naukriLocate(() => naukriApplyControls().apply, { baseMs: 8000, maxMs: 30000 });
@@ -2247,8 +2551,8 @@ function finishNaukriApplied(run, job, proof) {
 
 function finishNaukriJob(run, job, outcome, detail) {
   recordNaukriResult(run, job, outcome, detail);
-  const icon = { applied: ICONS.check, skipped: ICONS.skip, failed: ICONS.alert }[outcome] || ICONS.sparkle;
-  const label = { applied: "Applied", skipped: "Skipped", failed: "Failed" }[outcome] || outcome;
+  const icon = { applied: ICONS.check, skipped: ICONS.skip, failed: ICONS.alert, external: ICONS.sparkle, company: ICONS.sparkle }[outcome] || ICONS.sparkle;
+  const label = { applied: "Applied", skipped: "Skipped", failed: "Failed", external: "Company site", company: "Company site" }[outcome] || outcome;
   addNaukriFeed(icon, `<strong>${label}:</strong> ${naukriEscape(job.title || "job")}. ${naukriEscape(detail)}`);
   const latest = loadNaukriRun();
   if (latest?.status !== "running" || !latest.returnUrl) return;
@@ -2295,8 +2599,9 @@ function logNaukriNextPause() {
  * Navigate for the run. If the page change doesn't happen (this script is still alive afterwards), try
  * again, then reload: a page that loads replaces this script, so the timers never fire then.
  */
-function naukriGoTo(url) {
+async function naukriGoTo(url) {
   naukriLeaving = true;
+  await naukriStore.writes;
   location.href = url;
   setTimeout(() => {
     location.assign(url);
@@ -2366,7 +2671,10 @@ async function naukriRunTick() {
       return;
     }
     if (naukriJobIdFromUrl(location.href) !== job.jobId) {
-      pauseNaukriRun("You opened another page during the run, so it paused. Press Resume to go back to the search results.");
+      // Another listing was opened (or SPA swapped the URL) — keep the run alive and return to the
+      // intended job. Pausing here made it look like the extension "turned off" when switching jobs/tabs.
+      addNaukriFeed(ICONS.target, `Back to the queued job: <strong>${naukriEscape(job.title || job.jobId)}</strong>…`);
+      void naukriGoTo(job.url || run.returnUrl);
       return;
     }
     // "applying" left over from before a reload: Apply may already have been clicked, so never click
@@ -2384,7 +2692,14 @@ async function naukriRunTick() {
     return;
   }
 
-  if (!isNaukriJobsListPage()) return;
+  if (!isNaukriJobsListPage()) {
+    // Mid-run on an unrelated Naukri page (profile, home, etc.): keep going from the search tab.
+    if (run.returnUrl && !naukriLeaving) {
+      addNaukriFeed(ICONS.target, "Back to the search results to continue the run…");
+      void naukriGoTo(run.returnUrl);
+    }
+    return;
+  }
 
   // A new results page (next page / next job title): queue the jobs that fit the user's filters.
   if (run.needsQueue) {
@@ -2450,7 +2765,7 @@ function setNaukriStatus(text) {
   if (badge && badge.textContent !== text) badge.textContent = text;
 }
 
-const NAUKRI_RESULT_TAGS = { applied: "Applied", skipped: "Skipped", failed: "Failed" };
+const NAUKRI_RESULT_TAGS = { applied: "Applied", skipped: "Skipped", failed: "Failed", external: "Company site", company: "Company site" };
 
 function naukriJobCardHtml(job, result) {
   const title = job.url
@@ -2458,6 +2773,11 @@ function naukriJobCardHtml(job, result) {
     : naukriEscape(job.title || "Naukri job");
   const sub = [job.company, job.experience, job.location].filter(Boolean).map(naukriEscape).join(" · ");
   const good = result ? result.outcome === "applied" : job.applied;
+  const isCompany =
+    job.type === "company" ||
+    result?.outcome === "external" ||
+    result?.outcome === "company" ||
+    /company site|held in company/i.test(String(result?.detail || ""));
   const tagText = result
     ? NAUKRI_RESULT_TAGS[result.outcome]
     : job.applied
@@ -2466,11 +2786,15 @@ function naukriJobCardHtml(job, result) {
   const tag = tagText ? `<span class="cp-job-tag">${tagText}</span>` : "";
   const note = result?.detail
     ? `<div class="cp-job-reason">${naukriEscape(result.detail)}</div>`
-    : job.type === "company" && job.redirectHost
-      ? `<div class="cp-job-reason">Applies on ${naukriEscape(job.redirectHost)}</div>`
+    : isCompany
+      ? `<div class="cp-job-reason">${job.redirectHost ? `Applies on ${naukriEscape(job.redirectHost)} · ` : ""}Held for manual apply + AI suggestions</div>`
       : "";
-  const icon = good ? ICONS.check : job.type === "company" || result ? ICONS.skip : ICONS.target;
-  return `<div class="cp-job-card ${good ? "cp-job-applied" : "cp-job-skipped"}"><span class="cp-job-icon">${icon}</span><div class="cp-job-main"><div class="cp-job-title">${title}${tag}</div><div class="cp-job-sub">${sub}</div>${job.posted ? `<div class="cp-job-sub">${naukriEscape(job.posted)}</div>` : ""}${note}</div></div>`;
+  const openBtn = isCompany && job.url
+    ? `<a class="cp-job-open" href="${naukriEscape(job.url)}" target="_blank" rel="noopener noreferrer">Open job</a>`
+    : "";
+  const icon = good ? ICONS.check : isCompany ? ICONS.sparkle : result ? ICONS.skip : ICONS.target;
+  const cardClass = good ? "cp-job-applied" : isCompany ? "cp-job-company" : "cp-job-skipped";
+  return `<div class="cp-job-card ${cardClass}"><span class="cp-job-icon">${icon}</span><div class="cp-job-main"><div class="cp-job-title">${title}${tag}</div><div class="cp-job-sub">${sub}</div>${job.posted ? `<div class="cp-job-sub">${naukriEscape(job.posted)}</div>` : ""}${note}${openBtn}</div></div>`;
 }
 
 function renderNaukriPanel() {
@@ -2481,7 +2805,14 @@ function renderNaukriPanel() {
   const appliedInRun = new Set(results.filter((r) => r.outcome === "applied").map((r) => r.jobId));
   const open = naukriJobs.filter((job) => !job.applied && !appliedInRun.has(job.jobId));
   const easyJobs = open.filter((job) => job.type !== "company");
-  const companyJobs = open.filter((job) => job.type === "company");
+  // Page company jobs + held during this run (persist after navigating away).
+  const companyById = new Map();
+  for (const job of open.filter((j) => j.type === "company")) companyById.set(job.jobId, job);
+  for (const job of run?.companyHeld || []) {
+    if (!job?.jobId || companyById.has(job.jobId)) continue;
+    companyById.set(job.jobId, { ...job, type: "company" });
+  }
+  const companyJobs = [...companyById.values()];
 
   const counts = { jobs: easyJobs.length, company: companyJobs.length, results: results.length };
   for (const [tab, count] of Object.entries(counts)) {
@@ -2521,7 +2852,9 @@ function renderNaukriPanel() {
   if (naukriTab === "jobs") {
     html = easyJobs.length ? easyJobs.map((job) => naukriJobCardHtml(job)).join("") : empty(ICONS.search, "No Easy Apply jobs on this page yet. Open a Naukri search results page.");
   } else if (naukriTab === "company") {
-    html = companyJobs.length ? companyJobs.map((job) => naukriJobCardHtml(job)).join("") : empty(ICONS.skip, "No company-site jobs on this page.");
+    html = companyJobs.length
+      ? companyJobs.map((job) => naukriJobCardHtml(job)).join("")
+      : empty(ICONS.sparkle, "No company-site jobs held yet. When Naukri says Apply on company site, they appear here for manual apply + AI suggestions.");
   } else if (naukriTab === "results") {
     html = results.length ? [...results].reverse().map((r) => naukriJobCardHtml(r, r)).join("") : empty(ICONS.check, "Results of the current run show here.");
   } else {
@@ -2658,7 +2991,7 @@ function mountNaukriPanel() {
     </div>
     <div class="cp-tab-bar">
       <button id="cp-tab-jobs" class="cp-tab"><span>Easy Apply</span><b class="cp-tab-count" id="cp-count-jobs" hidden>0</b></button>
-      <button id="cp-tab-company" class="cp-tab" title="Apply on company site: skipped"><span>Company</span><b class="cp-tab-count" id="cp-count-company" hidden>0</b></button>
+      <button id="cp-tab-company" class="cp-tab" title="Company website jobs held for manual apply"><span>Company</span><b class="cp-tab-count" id="cp-count-company" hidden>0</b></button>
       <button id="cp-tab-results" class="cp-tab"><span>Results</span><b class="cp-tab-count" id="cp-count-results" hidden>0</b></button>
       <button id="cp-tab-feed" class="cp-tab cp-active"><span>Activity</span></button>
     </div>
@@ -2785,7 +3118,20 @@ function unmountNaukriPanel() {
 
 // ------------------------------------------------------------------ init
 // Naukri is a single-page app: keep the sidebar in step with the URL, and drive the run every second.
-(() => {
+(async () => {
+  await loadNaukriStore();
+  // Another Naukri tab (or this tab after a navigation) may own the latest run — stay in sync.
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local" || !changes[NAUKRI_RUN_KEY]) return;
+      const next = changes[NAUKRI_RUN_KEY].newValue;
+      if (next?.writer === NAUKRI_PAGE_ID) return;
+      naukriStore.run = next || null;
+      naukriWrite(sessionStorage, NAUKRI_RUN_KEY, next || null);
+      if (naukriPanel) renderNaukriPanel();
+    });
+  } catch {}
+
   let lastUrl = "";
   // Re-reading every card each second is wasted work while nothing changes: track page changes instead.
   let pageChanged = true;
@@ -2796,8 +3142,14 @@ function unmountNaukriPanel() {
   const sync = () => {
     const run = loadNaukriRun();
     const runActive = run?.status === "running" || run?.status === "paused";
-    // The sidebar shows on list pages, and on job / confirmation pages while a run is working on them.
-    const wantPanel = isNaukriJobsListPage() || ((isNaukriJobPage() || isNaukriApplyConfirmationPage()) && runActive);
+    const justEnded = Date.now() - Number(run?.endedAt || 0) < 15 * 60000;
+    // Keep the sidebar during an active (or just-ended) run on any Naukri page so tab switches
+    // never make the extension look "off".
+    const wantPanel =
+      isNaukriJobsListPage() ||
+      ((isNaukriJobPage() || isNaukriApplyConfirmationPage()) && (runActive || justEnded)) ||
+      runActive ||
+      justEnded;
     if (location.href !== lastUrl) {
       lastUrl = location.href;
       naukriJobs = [];
@@ -2822,12 +3174,32 @@ function unmountNaukriPanel() {
   sync();
   setInterval(sync, 1000);
 
+  // Background tabs are heavily throttled by Chrome — that idle time is not a hang.
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return;
+    const run = loadNaukriRun();
+    if (!run || run.status !== "running") return;
+    run.progressAt = Date.now();
+    run.hiddenAt = null;
+    saveNaukriRun(run);
+    renderNaukriPanel();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) return;
+    const run = loadNaukriRun();
+    if (!run || run.status !== "running") return;
+    run.hiddenAt = Date.now();
+    saveNaukriRun(run);
+  });
+
   // Stuck watchdog (like the LinkedIn module's no-progress recovery): nothing logged for minutes while
   // online means a step hung. Job page: record it for a manual check and go back; results: reload.
+  // Skipped while the tab is in the background (Chrome pauses timers → false "no progress").
   let recovering = false;
   setInterval(() => {
     const run = loadNaukriRun();
     if (recovering || !run || run.status !== "running" || navigator.onLine === false) return;
+    if (document.hidden || run.hiddenAt) return;
     const idleMs = Date.now() - Number(run.progressAt || Date.now());
     if (idleMs < naukriTimeout(4 * 60000, 12 * 60000)) return;
     recovering = true;
@@ -2841,7 +3213,8 @@ function unmountNaukriPanel() {
       location.reload();
     } else if (run.returnUrl) {
       addNaukriFeed(ICONS.alert, `No progress for ${minutes} min, going back to the results…`);
-      naukriGoTo(run.returnUrl);
+      void naukriGoTo(run.returnUrl);
     }
+    recovering = false;
   }, 15000);
 })();

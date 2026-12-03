@@ -307,10 +307,11 @@ function pollIndeedQuota() {
 
 /** Send a result to the portal (Applications tracker; APPLIED / SUBMITTED is what gets charged). */
 function reportIndeedOutcome(job, outcome, detail) {
-  const jobUrl = job.jobId ? `https://${location.hostname.replace(/^smartapply\./, "in.")}/viewjob?jk=${encodeURIComponent(job.jobId)}` : "";
+  const isCompany = outcome === "external" || outcome === "company";
+  const jobUrl = job.url || (job.jobId ? `https://${location.hostname.replace(/^smartapply\./, "in.")}/viewjob?jk=${encodeURIComponent(job.jobId)}` : "");
   void indeedMessage({
     type: "CP_RECORD_OUTCOME",
-    outcomeType: { applied: "APPLIED", failed: "FAILED" }[outcome] || "SKIPPED",
+    outcomeType: { applied: "APPLIED", failed: "FAILED", external: "EXTERNAL", company: "EXTERNAL" }[outcome] || "SKIPPED",
     data: {
       provider: "indeed",
       jobId: job.jobId,
@@ -319,7 +320,7 @@ function reportIndeedOutcome(job, outcome, detail) {
       pageUrl: jobUrl,
       title: job.title || "",
       company: job.company || "",
-      reasonCode: outcome === "applied" ? "SUBMITTED" : outcome === "failed" ? "FAILED" : "SKIPPED",
+      reasonCode: outcome === "applied" ? "SUBMITTED" : outcome === "failed" ? "FAILED" : isCompany ? "HELD_COMPANY_SITE" : "SKIPPED",
       reason: String(detail || "").slice(0, 200),
     },
   }).then(() => {
@@ -336,6 +337,24 @@ function reportIndeedOutcome(job, outcome, detail) {
     setIndeedQuota(q);
     renderIndeedPanel();
   }
+}
+
+/** Persist a company-site job into the Company tab (once per jobId). */
+function holdIndeedCompanyJob(run, job) {
+  if (!run || !job?.jobId) return;
+  if (!Array.isArray(run.companyHeld)) run.companyHeld = [];
+  if (run.companyHeld.some((j) => j.jobId === job.jobId)) return;
+  run.companyHeld.unshift({
+    jobId: job.jobId,
+    url: job.url || "",
+    title: job.title || "",
+    company: job.company || "",
+    type: "company",
+    ts: indeedTime(),
+  });
+  run.companyHeld = run.companyHeld.slice(0, 120);
+  reportIndeedOutcome(job, "external", "Company website job held for manual apply + AI suggestions");
+  saveIndeedRun(run);
 }
 
 // ------------------------------------------------------------------ smart waits (as in the Naukri module)
@@ -835,7 +854,7 @@ const indeedFlagIcon = (name, color) =>
   `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex:none" aria-hidden="true">${INDEED_FLAG_ICONS[name]}</svg>`;
 const INDEED_FLAG_STYLES = {
   easy: { text: "Easily apply", sub: "AutoApply CV can apply", color: "#4f38e0", bg: "#f4f2ff", border: "#d4ccff", icon: "bolt", iconColor: "#6047f5" },
-  company: { text: "Apply on company site", sub: "AutoApply CV skips it", color: "#4b5563", bg: "#f9fafb", border: "#e5e7eb", icon: "external", iconColor: "#9ca3af" },
+  company: { text: "Company site · Held", sub: "Open from Company tab", color: "#1d4ed8", bg: "#eff6ff", border: "#bfdbfe", icon: "external", iconColor: "#2563eb" },
   expired: { text: "Expired", sub: "no longer open", color: "#4b5563", bg: "#f9fafb", border: "#e5e7eb", icon: "clock", iconColor: "#9ca3af" },
   applied: { text: "Already applied", sub: "", color: "#047857", bg: "#ecfdf5", border: "#a7f3d0", icon: "check", iconColor: "#10b981" },
   "applied-run": { text: "Applied by AutoApply CV", sub: "", color: "#047857", bg: "#ecfdf5", border: "#a7f3d0", icon: "check", iconColor: "#10b981" },
@@ -1002,7 +1021,8 @@ function finishIndeedRun() {
 /** Record a job's result, report it, and plan the human-pace pause before the next one. */
 function recordIndeedResult(run, job, outcome, detail) {
   run.results.push({ jobId: job.jobId, url: job.url, title: job.title, company: job.company, outcome, detail, ts: indeedTime() });
-  reportIndeedOutcome(job, outcome, detail);
+  // EXTERNAL already reported by holdIndeedCompanyJob — avoid double portal history.
+  if (outcome !== "external" && outcome !== "company") reportIndeedOutcome(job, outcome, detail);
   run.index += 1;
   run.phase = null;
   run.applyUrl = null;
@@ -1016,8 +1036,8 @@ function recordIndeedResult(run, job, outcome, detail) {
 
 function finishIndeedJob(run, job, outcome, detail) {
   recordIndeedResult(run, job, outcome, detail);
-  const icon = { applied: ICONS.check, skipped: ICONS.skip, failed: ICONS.alert }[outcome] || ICONS.sparkle;
-  const label = { applied: "Applied", skipped: "Skipped", failed: "Failed" }[outcome] || outcome;
+  const icon = { applied: ICONS.check, skipped: ICONS.skip, failed: ICONS.alert, external: ICONS.sparkle, company: ICONS.sparkle }[outcome] || ICONS.sparkle;
+  const label = { applied: "Applied", skipped: "Skipped", failed: "Failed", external: "Company site", company: "Company site" }[outcome] || outcome;
   addIndeedFeed(icon, `<strong>${label}:</strong> ${indeedEscape(job.title || "job")}. ${indeedEscape(detail)}`);
   const latest = loadIndeedRun();
   if (latest?.status !== "running" || !latest.returnUrl) return;
@@ -1063,7 +1083,10 @@ async function queueIndeedPage(run, rescan = false) {
   for (const job of indeedJobs) {
     if (done.has(job.jobId) || queue.some((q) => q.jobId === job.jobId)) continue;
     if (job.type !== "easy") {
-      if (job.type === "company") company += 1;
+      if (job.type === "company") {
+        company += 1;
+        holdIndeedCompanyJob(run, job);
+      }
       continue;
     }
     const reason = indeedFilterReason(job, settings);
@@ -1153,7 +1176,10 @@ async function openIndeedApplyForm(run) {
   if (tooSenior) return finishIndeedJob(run, job, "skipped", tooSenior);
   const { easy, company, applied } = ready.value;
   if (applied && !easy) return finishIndeedJob(run, job, "skipped", "Already applied.");
-  if (!easy && company) return finishIndeedJob(run, job, "skipped", "Applies on the company site.");
+  if (!easy && company) {
+    holdIndeedCompanyJob(run, { ...job, type: "company" });
+    return finishIndeedJob(run, job, "external", "Held in Company tab for manual apply + AI suggestions.");
+  }
   const href = easy.href || easy.getAttribute("href") || "";
   easy.scrollIntoView({ behavior: "smooth", block: "center" });
   easy.style.outline = "3px solid #6047f5";
@@ -1371,14 +1397,28 @@ function indeedProfileAnswer(question) {
     return String(s.noticePeriodDays ?? "0") === "0" ? "Immediately" : String(s.lastWorkingDate || "Immediately");
   }
 
-  const currentCtc = Number(String(s.currentCtc || "800000").replace(/[^0-9.]/g, "")) || 800000;
-  const expectedCtc = Number(String(s.desiredSalary || "900000").replace(/[^0-9.]/g, "")) || 900000;
+  const toAnnual = (raw, fallback) => {
+    const n = Number(String(raw || "").replace(/[^0-9.]/g, ""));
+    if (!Number.isFinite(n) || n <= 0) return fallback;
+    return n > 0 && n < 1000 ? n * 100000 : n;
+  };
+  const currentCtc = toAnnual(s.currentCtc, 800000);
+  const expectedCtc = toAnnual(s.desiredSalary, 900000);
   const toLpa = (n) => String(Math.round((n / 100000) * 10) / 10).replace(/\.0$/, "");
-  if (/\b(current ctc|current salary|present salary|current pay)\b/i.test(q)) {
-    return /\blpa|lacs?|lakhs?\b/i.test(q) ? toLpa(currentCtc) : String(Math.round(currentCtc));
+  const salaryForQuestion = (annual, text) => {
+    const monthly = /\b(month|monthly|per month|in[- ]?hand|take[- ]?home)\b/i.test(text) && !/\b(lakh|lac|lpa|annual|annum|year)\b/i.test(text);
+    if (monthly) return String(Math.round(annual / 12));
+    if (/\blpa|lacs?|lakhs?\b/i.test(text)) return toLpa(annual);
+    return String(Math.round(annual));
+  };
+  if (/\b(current ctc|current salary|present salary|current pay|current compensation)\b/i.test(q)) {
+    return salaryForQuestion(currentCtc, q);
   }
-  if (/\b(expected ctc|desired salary|expected salary|desired ctc|expected pay)\b/i.test(q)) {
-    return /\blpa|lacs?|lakhs?\b/i.test(q) ? toLpa(expectedCtc) : String(Math.round(expectedCtc));
+  if (
+    /\b(expected ctc|desired salary|expected salary|desired ctc|expected pay|monthly compensation|desired compensation|salary expectation)\b/i.test(q) ||
+    (/\b(monthly|per month)\b/i.test(q) && /\b(ctc|salary|compensation|pay)\b/i.test(q))
+  ) {
+    return salaryForQuestion(expectedCtc, q);
   }
 
   if (/\b(date of birth|dob|birth date)\b/i.test(q)) {
@@ -1793,7 +1833,10 @@ async function indeedRunTick() {
   // The job's page: find Apply now and open it here.
   if (isIndeedJobPage()) {
     if (!job) return void indeedGoTo(run.returnUrl);
-    if (indeedJobIdFromUrl() !== job.jobId) return pauseIndeedRun("You opened another page during the run, so it paused. Press Resume to go back to the results.");
+    if (indeedJobIdFromUrl() !== job.jobId) {
+      addIndeedFeed(ICONS.target, `Back to the queued job: <strong>${indeedEscape(job.title || job.jobId)}</strong>…`);
+      return void indeedGoTo(job.url || run.returnUrl);
+    }
     if (run.phase === "applying") return finishIndeedJob(run, job, "failed", "Came back to the job page during the application. Open the job to check whether it went through.");
     indeedBusy = true;
     try {
@@ -1919,9 +1962,25 @@ function indeedJobCardHtml(job, result) {
   const title = job.url ? `<a href="${indeedEscape(job.url)}" target="_blank" rel="noopener noreferrer">${indeedEscape(job.title || "Indeed job")}</a>` : indeedEscape(job.title || "Indeed job");
   const sub = [job.company, job.location, job.salary].filter(Boolean).map(indeedEscape).join(" · ");
   const good = result ? result.outcome === "applied" : job.type === "applied";
-  const tagText = result ? { applied: "Applied", skipped: "Skipped", failed: "Failed" }[result.outcome] : { easy: "Easily apply", company: "Company site", expired: "Expired", applied: "" }[job.type];
-  const note = result?.detail ? `<div class="cp-job-reason">${indeedEscape(result.detail)}</div>` : "";
-  return `<div class="cp-job-card ${good ? "cp-job-applied" : "cp-job-skipped"}"><span class="cp-job-icon">${good ? ICONS.check : job.type === "easy" && !result ? ICONS.target : ICONS.skip}</span><div class="cp-job-main"><div class="cp-job-title">${title}${tagText ? `<span class="cp-job-tag">${tagText}</span>` : ""}</div><div class="cp-job-sub">${sub}</div>${note}</div></div>`;
+  const isCompany =
+    job.type === "company" ||
+    result?.outcome === "external" ||
+    result?.outcome === "company" ||
+    /company site|held in company/i.test(String(result?.detail || ""));
+  const tagText = result
+    ? { applied: "Applied", skipped: "Skipped", failed: "Failed", external: "Company site", company: "Company site" }[result.outcome]
+    : { easy: "Easily apply", company: "Company site", expired: "Expired", applied: "" }[job.type];
+  const note = result?.detail
+    ? `<div class="cp-job-reason">${indeedEscape(result.detail)}</div>`
+    : isCompany
+      ? `<div class="cp-job-reason">Held for manual apply + AI suggestions</div>`
+      : "";
+  const openBtn = isCompany && job.url
+    ? `<a class="cp-job-open" href="${indeedEscape(job.url)}" target="_blank" rel="noopener noreferrer">Open job</a>`
+    : "";
+  const icon = good ? ICONS.check : isCompany ? ICONS.sparkle : job.type === "easy" && !result ? ICONS.target : ICONS.skip;
+  const cardClass = good ? "cp-job-applied" : isCompany ? "cp-job-company" : "cp-job-skipped";
+  return `<div class="cp-job-card ${cardClass}"><span class="cp-job-icon">${icon}</span><div class="cp-job-main"><div class="cp-job-title">${title}${tagText ? `<span class="cp-job-tag">${tagText}</span>` : ""}</div><div class="cp-job-sub">${sub}</div>${note}${openBtn}</div></div>`;
 }
 
 function renderIndeedPanel() {
@@ -1931,7 +1990,14 @@ function renderIndeedPanel() {
   const appliedInRun = new Set(results.filter((r) => r.outcome === "applied").map((r) => r.jobId));
   const open = indeedJobs.filter((job) => job.type !== "applied" && !appliedInRun.has(job.jobId));
   const easyJobs = open.filter((job) => job.type === "easy");
-  const companyJobs = open.filter((job) => job.type !== "easy");
+  // Page company jobs + held during this run (persist after navigating away). Expired stay out of Company tab.
+  const companyById = new Map();
+  for (const job of open.filter((j) => j.type === "company")) companyById.set(job.jobId, job);
+  for (const job of run?.companyHeld || []) {
+    if (!job?.jobId || companyById.has(job.jobId)) continue;
+    companyById.set(job.jobId, { ...job, type: "company" });
+  }
+  const companyJobs = [...companyById.values()];
   for (const [tab, count] of Object.entries({ jobs: easyJobs.length, company: companyJobs.length, results: results.length })) {
     const badge = indeedPanel.querySelector(`#cp-count-${tab}`);
     if (badge) {
@@ -1961,7 +2027,11 @@ function renderIndeedPanel() {
   const empty = (icon, text) => `<div class="cp-empty-state"><span>${icon}</span><span>${text}</span></div>`;
   let html;
   if (indeedTab === "jobs") html = easyJobs.length ? easyJobs.map((j) => indeedJobCardHtml(j)).join("") : empty(ICONS.search, "No Easily apply jobs on this page yet. Open an Indeed search results page.");
-  else if (indeedTab === "company") html = companyJobs.length ? companyJobs.map((j) => indeedJobCardHtml(j)).join("") : empty(ICONS.skip, "No company-site jobs on this page.");
+  else if (indeedTab === "company") {
+    html = companyJobs.length
+      ? companyJobs.map((j) => indeedJobCardHtml(j)).join("")
+      : empty(ICONS.sparkle, "No company-site jobs held yet. When Indeed says Apply on company site, they appear here for manual apply + AI suggestions.");
+  }
   else if (indeedTab === "results") html = results.length ? [...results].reverse().map((r) => indeedJobCardHtml(r, r)).join("") : empty(ICONS.check, "Results of the current run show here.");
   else {
     const feed = run?.feed || [];
@@ -2097,7 +2167,7 @@ function mountIndeedPanel() {
     </div>
     <div class="cp-tab-bar">
       <button id="cp-tab-jobs" class="cp-tab"><span>Easily apply</span><b class="cp-tab-count" id="cp-count-jobs" hidden>0</b></button>
-      <button id="cp-tab-company" class="cp-tab" title="Apply on company site / expired: skipped"><span>Company</span><b class="cp-tab-count" id="cp-count-company" hidden>0</b></button>
+      <button id="cp-tab-company" class="cp-tab" title="Company website jobs held for manual apply"><span>Company</span><b class="cp-tab-count" id="cp-count-company" hidden>0</b></button>
       <button id="cp-tab-results" class="cp-tab"><span>Results</span><b class="cp-tab-count" id="cp-count-results" hidden>0</b></button>
       <button id="cp-tab-feed" class="cp-tab cp-active"><span>Activity</span></button>
     </div>
@@ -2246,11 +2316,26 @@ function unmountIndeedPanel() {
   sync();
   setInterval(sync, 1000);
 
+  // Background tabs are throttled — idle while hidden is not a hang.
+  document.addEventListener("visibilitychange", () => {
+    const run = loadIndeedRun();
+    if (!run || run.status !== "running") return;
+    if (document.hidden) {
+      run.hiddenAt = Date.now();
+      saveIndeedRun(run);
+      return;
+    }
+    run.progressAt = Date.now();
+    run.hiddenAt = null;
+    saveIndeedRun(run);
+  });
+
   // Stuck watchdog: nothing logged for minutes while online -> record the job for a manual check / reload.
   let recovering = false;
   setInterval(() => {
     const run = loadIndeedRun();
     if (recovering || !run || run.status !== "running" || navigator.onLine === false) return;
+    if (document.hidden || run.hiddenAt) return;
     const idleMs = Date.now() - Number(run.progressAt || Date.now());
     if (idleMs < indeedTimeout(4 * 60000, 12 * 60000)) return;
     recovering = true;
@@ -2262,5 +2347,6 @@ function unmountIndeedPanel() {
       indeedLeaving = true;
       location.reload();
     } else if (run.returnUrl) void indeedGoTo(run.returnUrl);
+    recovering = false;
   }, 15000);
 })();

@@ -46,6 +46,34 @@ function shouldSkipByRules(card, settings) {
     };
   }
 
+  // Profile role gate: title must overlap your target roles OR look like a software-eng job when you target those
+  const roleTitles = [
+    ...parseListSetting(settings?.jobTitles),
+    ...parseListSetting(settings?.searchTerms),
+    String(settings?.currentJobTitle || "").trim()
+  ]
+    .map((t) => normalizeLabel(t))
+    .filter((t) => t && t.length >= 3);
+  if (roleTitles.length && (titleRaw || title)) {
+    const jobTitle = normalizeLabel(titleRaw || title);
+    const SW_ROLE = /\b(software|developer|engineer|frontend|backend|full\s*stack|react|node|javascript|typescript|python|sde|swe)\b/i;
+    const targetsSoftware = roleTitles.some((role) => SW_ROLE.test(role));
+    const roleHit = roleTitles.some((role) => {
+      if (jobTitle.includes(role) || role.includes(jobTitle)) return true;
+      const roleWords = role.split(/\s+/).filter((w) => w.length >= 3 && !/^(the|and|for|with)$/.test(w));
+      const hits = roleWords.filter((w) => jobTitle.includes(w));
+      // Need meaningful overlap (e.g. "react" or both "full"+"stack" style tokens)
+      return hits.length >= 1 && (hits.some((w) => w.length >= 5) || hits.length >= 2);
+    });
+    if (!roleHit && !(targetsSoftware && SW_ROLE.test(jobTitle))) {
+      return {
+        skip: true,
+        reasonCode: "ROLE_MISMATCH",
+        reason: `Title "${titleRaw || title}" does not match your target roles (${roleTitles.slice(0, 4).join(", ")})`
+      };
+    }
+  }
+
   const candidateYears = typeof parseCandidateExperience === "function" 
     ? parseCandidateExperience(settings)
     : (Number(settings.yearsOfExperienceAnswer) || (Number(settings.currentExperience) >= 0 ? Number(settings.currentExperience) : 3));
@@ -285,8 +313,8 @@ function shouldSkipByDescription(description, settings) {
     };
   }
 
-  // 2. Strict Skill Matching from Platform Skills Section & Job Content
-  if (settings.matchResumeOnly !== false) {
+  // 2. Strict Skill Matching — always on for profile-only apply
+  {
     const platformSkillsText = `${getLinkedInPlatformJobSkills()} ${text}`;
     const skillEval = typeof evaluateSkillMatch === "function" ? evaluateSkillMatch(platformSkillsText, settings) : null;
     if (skillEval && !skillEval.match) {
@@ -415,12 +443,14 @@ function hasDailyEasyApplyLimitSignal(root = document) {
       return true;
     }
   }
+  // Only scan alerts / toasts / Easy Apply dialogs — never the whole job top-card or description.
+  // Older builds included `.jobs-unified-top-card`, so job text mentioning "tomorrow" + UI chrome
+  // about Easy Apply falsely paused every run.
   const candidates = getAllBySelectorList(
     [
       ".artdeco-inline-feedback__message",
       ".artdeco-inline-feedback",
       "[role='alert']",
-      "[aria-live='polite']",
       "[aria-live='assertive']",
       ".artdeco-toast-item__message",
       ".artdeco-toast-item",
@@ -429,26 +459,31 @@ function hasDailyEasyApplyLimitSignal(root = document) {
       "[role='dialog']",
       ".jobs-apply-button--top-card + .artdeco-inline-feedback__message",
       ".jobs-unified-top-card .artdeco-inline-feedback__message",
-      ".jobs-s-apply",
-      ".jobs-unified-top-card",
-      ".job-details-jobs-unified-top-card__container--two-pane"
+      ".jobs-s-apply .artdeco-inline-feedback__message"
     ],
     targetRoot
   );
 
-  const scopedText = normalizeLabel(candidates.map((el) => String(el?.textContent || "")).join(" "));
+  const scopedText = normalizeLabel(
+    candidates
+      .filter((el) => isVisibleElement(el))
+      .map((el) => String(el?.textContent || "").slice(0, 1200))
+      .join(" ")
+  );
   lastDailyEasyApplyLimitEvidence = "";
   if (!scopedText) return false;
 
   const isExactDailyLimitMsg =
     scopedText.includes("we limit daily submissions") ||
     scopedText.includes("limit daily submissions") ||
-    (scopedText.includes("maintain quality and prevent bots") && scopedText.includes("tomorrow")) ||
+    (scopedText.includes("maintain quality and prevent bots") && scopedText.includes("apply tomorrow")) ||
     (scopedText.includes("save this job") && scopedText.includes("apply tomorrow")) ||
-    scopedText.includes("helping each application get the right attention") ||
+    (scopedText.includes("helping each application get the right attention") &&
+      (scopedText.includes("easy apply") || scopedText.includes("daily"))) ||
     // 2026 wording: "You reached today's Easy Apply limit. ... Save this job and continue applying tomorrow."
     (scopedText.includes("reached today") && scopedText.includes("easy apply limit")) ||
-    (scopedText.includes("easy apply limit") && scopedText.includes("tomorrow")) ||
+    (scopedText.includes("easy apply limit") &&
+      (scopedText.includes("apply tomorrow") || scopedText.includes("continue applying tomorrow"))) ||
     (scopedText.includes("save this job") && scopedText.includes("applying tomorrow")) ||
     (scopedText.includes("limit easy apply submissions") && scopedText.includes("tomorrow"));
 
@@ -460,7 +495,9 @@ function hasDailyEasyApplyLimitSignal(root = document) {
     "daily application limit",
     "exceeded the daily application limit",
     "we limit daily submissions",
-    "limit daily submissions"
+    "limit daily submissions",
+    "reached today's easy apply limit",
+    "today's easy apply limit"
   ];
 
   const coreMatch = coreLimitPhrases.find((phrase) => scopedText.includes(phrase));
@@ -468,9 +505,9 @@ function hasDailyEasyApplyLimitSignal(root = document) {
     scopedText.includes("apply tomorrow") ||
     scopedText.includes("try again tomorrow") ||
     scopedText.includes("please try again tomorrow") ||
-    scopedText.includes("tomorrow");
+    scopedText.includes("continue applying tomorrow");
 
-  if (isExactDailyLimitMsg || (coreMatch && (hasTomorrowSignal || scopedText.includes("submit in a day") || scopedText.includes("per day")))) {
+  if (isExactDailyLimitMsg || (coreMatch && (hasTomorrowSignal || scopedText.includes("submit in a day") || scopedText.includes("per day") || scopedText.includes("easy apply limit")))) {
     lastDailyEasyApplyLimitEvidence = `matched:${coreMatch || "exact_daily_limit_message"}${hasTomorrowSignal ? "+tomorrow" : ""}`;
     return true;
   }

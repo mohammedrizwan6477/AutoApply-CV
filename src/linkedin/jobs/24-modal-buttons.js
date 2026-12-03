@@ -358,31 +358,44 @@ function detectSecurityChallenge() {
   const captchaEl = document.querySelector(
     "iframe[src*='recaptcha'], iframe[src*='arkoselabs'], iframe[src*='funcaptcha'], iframe[title*='challenge' i], iframe[title*='reCAPTCHA' i], .checkpoint-challenge, #captcha-internal, [data-test-challenge-page]"
   );
-  if (captchaEl) return true;
-  const bodyText = (document.body?.innerText || "").slice(0, 3000);
-  if (
-    /verify you('re| are) human/i.test(bodyText) ||
-    /security verification/i.test(bodyText) ||
-    /quick security check/i.test(bodyText) ||
-    /please solve this puzzle/i.test(bodyText) ||
-    /i'm not a robot/i.test(bodyText)
-  ) {
-    return true;
-  }
-  return false;
+  if (captchaEl && isVisibleElement(captchaEl)) return true;
+
+  // Only inspect challenge-like containers — scanning whole bodyText matched LinkedIn chrome
+  // ("security verification" in footers / help copy) and made every Easy Apply look paused.
+  const challengeRoots = Array.from(
+    document.querySelectorAll(
+      ".checkpoint-challenge, #captcha-internal, [data-test-challenge-page], .challenge-dialog, [role='dialog'][aria-label*='security' i], [role='dialog'][aria-label*='captcha' i], [role='dialog'][aria-label*='verification' i], .artdeco-modal.challenge"
+    )
+  ).filter((el) => isVisibleElement(el));
+  if (!challengeRoots.length) return false;
+
+  const challengeText = challengeRoots.map((el) => String(el.innerText || "")).join(" ").slice(0, 2500);
+  return (
+    /verify you('re| are) human/i.test(challengeText) ||
+    /security verification/i.test(challengeText) ||
+    /quick security check/i.test(challengeText) ||
+    /please solve this puzzle/i.test(challengeText) ||
+    /i'?m not a robot/i.test(challengeText)
+  );
 }
 
 async function handleSecurityChallengeWait() {
   if (!detectSecurityChallenge()) return false;
-  await logLine("⚠️ Security Check / CAPTCHA detected. Process paused for user verification. Please complete it in your browser; automation will automatically resume once verified!", "warn");
-  await botChat("⚠️ Security Verification / 'I\\'m not a robot' detected. Please solve it directly in this browser tab. Automation is waiting and will resume immediately after!", "warn");
+  await logLine("⚠️ Security Check / CAPTCHA detected. Waiting for you to complete it — automation will resume automatically.", "warn");
+  await botChat("⚠️ Security check detected. Solve it in this tab; the run will continue after.", "warn");
+  const startedAt = Date.now();
+  const maxWaitMs = 5 * 60 * 1000;
   while (detectSecurityChallenge()) {
     const boot = await getBootstrap().catch(() => null);
     if (boot && (!boot.state?.running || boot.state?.paused)) break;
+    if (Date.now() - startedAt > maxWaitMs) {
+      await logLine("Security check still open after 5 minutes. Skipping this step so the run is not stuck paused.", "warn");
+      return false;
+    }
     await sleep(2000);
   }
   await sleep(1500);
-  await logLine("✅ Security verification cleared! Resuming automation without breaking process...", "info");
+  await logLine("✅ Security verification cleared! Resuming automation...", "info");
   await botChat("Security check cleared! Continuing job applications now.", "info");
   return true;
 }

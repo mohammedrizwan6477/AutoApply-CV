@@ -87,8 +87,8 @@ const OUT_OF_HIRES_META = { card: "info" };
 let remoteSelectors = null;
 let remoteSelectorsVersion = 0;
 let panelActiveTab = "feed";
-// Applied / skipped jobs listed in the panel, read from the extension's run history (20-panel-render.js).
-let panelHistory = { applied: [], skipped: [] };
+// Applied / skipped / company-held jobs listed in the panel (20-panel-render.js).
+let panelHistory = { applied: [], skipped: [], company: [] };
 let panelHistoryKey = "";
 let panelHistoryVersion = 0;
 let panelLastState = null;
@@ -370,11 +370,21 @@ function evaluateSkillMatch(haystackText, settings = {}) {
     }
   }
 
-  // Strict skill matching: require at least 1 core skill from platform profile
+  // Strict profile-only matching: need real stack overlap, not just Git/HTML noise
   if (matchedSkills.length === 0) {
     return {
       match: false,
       reason: `Job skills do not match any of your platform profile skills (${candidateCore.slice(0, 5).join(", ")})`
+    };
+  }
+
+  const PRIMARY_STACK = /\b(react|next\.?js|node\.?js|typescript|javascript|python|graphql|postgresql|postgres|mongodb|express|redux|fastapi|aws|docker)\b/i;
+  const primaryHits = matchedSkills.filter((s) => PRIMARY_STACK.test(String(s)));
+  // One weak match (e.g. only "Bootstrap") is not enough — require 2 core skills or 1 primary stack skill
+  if (matchedSkills.length < 2 && primaryHits.length === 0) {
+    return {
+      match: false,
+      reason: `Job only weakly matches your profile (${matchedSkills.join(", ")}). Need a primary stack skill (React/Node/TypeScript/…) or 2+ core skills.`
     };
   }
 

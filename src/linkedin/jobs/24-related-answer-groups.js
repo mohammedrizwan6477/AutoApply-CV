@@ -57,9 +57,10 @@ function relatedGroupOf(text) {
 
 function relatedUnitHint(text) {
   const key = relatedNormalizeText(text);
-  if (/hour|usd|dollar/.test(key)) return "hourly";
-  if (/month|in_hand|take_home/.test(key)) return "monthly";
+  if (/hour|usd|dollar|hourly|per_hour/.test(key)) return "hourly";
+  if (/month|monthly|per_month|in_hand|take_home/.test(key)) return "monthly";
   if (/lpa|lakh|lac/.test(key)) return "lpa";
+  if (/annual|per_annum|per_year|yearly/.test(key)) return "annual";
   if (/(^|_)inr(_|$)|rupee/.test(key)) return "inr";
   return "";
 }

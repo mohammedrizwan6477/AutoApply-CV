@@ -169,7 +169,12 @@ function lastResortNumber(pendingQuestion, settings) {
       : digits(settings.noticePeriodDays) || "0";
     value = /month/.test(label) ? String(Math.max(0, Math.round(Number(days) / 30))) : /week/.test(label) ? String(Math.round(Number(days) / 7)) : days;
   } else if (/ctc|compensation|salary|lpa|in hand|package|pay/.test(label)) {
-    value = digits(/expect|desired/.test(label) ? settings.desiredSalary : settings.currentCtc) || digits(settings.currentCtc) || digits(settings.desiredSalary) || "500000";
+    value =
+      (typeof getSalaryAnswer === "function" ? getSalaryAnswer(label, settings) : "") ||
+      digits(/expect|desired/.test(label) ? settings.desiredSalary : settings.currentCtc) ||
+      digits(settings.currentCtc) ||
+      digits(settings.desiredSalary) ||
+      "500000";
   } else if (/year|experience/.test(label)) {
     value = typeof getYearsFallback === "function" ? digits(getYearsFallback(settings || {})) || "2" : "2";
   } else {

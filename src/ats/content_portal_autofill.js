@@ -53,6 +53,8 @@
 
   let filledFieldsCount = 0;
   let cachedSettings = null;
+  /** AI suggestions for open-ended fields — user applies manually (company-site hold flow). */
+  const pendingAiSuggestions = [];
 
   function sleep(ms) {
     return new Promise((res) => setTimeout(res, ms));
@@ -183,8 +185,20 @@
     const employer = settings.recentEmployer || "";
     const title = settings.currentJobTitle || "";
     const expYears = String(settings.yearsOfExperienceAnswer || settings.currentExperience || "2");
-    const currentCtc = settings.currentCtc || "800000";
-    const expectedCtc = settings.desiredSalary || "900000";
+    const toAnnual = (raw, fallback) => {
+      const n = Number(String(raw || "").replace(/[^0-9.]/g, ""));
+      if (!Number.isFinite(n) || n <= 0) return fallback;
+      return n > 0 && n < 1000 ? n * 100000 : n;
+    };
+    const currentCtcAnnual = toAnnual(settings.currentCtc, 800000);
+    const expectedCtcAnnual = toAnnual(settings.desiredSalary, 900000);
+    const salaryForLabel = (annual, label, placeholder = "") => {
+      const text = `${label} ${placeholder}`;
+      const monthly = /\b(month|monthly|per month|in[- ]?hand|take[- ]?home)\b/i.test(text) && !/\b(lakh|lac|lpa|annual|annum|year)\b/i.test(text);
+      if (monthly) return String(Math.round(annual / 12));
+      if (/\b(lpa|lac|lakh)\b/i.test(text)) return String(Math.round((annual / 100000) * 10) / 10).replace(/\.0$/, "");
+      return String(Math.round(annual));
+    };
     const noticePeriod = settings.noticePeriodDays ?? "0";
     const servingNotice = String(settings.servingNoticePeriod || "No").trim() || "No";
     const lwd = settings.lastWorkingDate || (noticePeriod === "0" ? "Immediate" : "");
@@ -248,10 +262,13 @@
         if (setValue(input, "0")) filledFieldsCount++;
       } else if (/\b(years?\s*of\s*experience|total\s*experience|experience\s*in\s*years)\b/.test(l)) {
         if (setValue(input, expYears)) filledFieldsCount++;
-      } else if (/\b(current\s*ctc|current\s*salary|present\s*salary)\b/.test(l)) {
-        if (setValue(input, currentCtc)) filledFieldsCount++;
-      } else if (/\b(expected\s*ctc|desired\s*salary|expected\s*salary|desired\s*ctc)\b/.test(l)) {
-        if (setValue(input, expectedCtc)) filledFieldsCount++;
+      } else if (/\b(current\s*ctc|current\s*salary|present\s*salary|current\s*(?:pay|compensation))\b/.test(l)) {
+        if (setValue(input, salaryForLabel(currentCtcAnnual, l, input.placeholder || ""))) filledFieldsCount++;
+      } else if (
+        /\b(expected\s*ctc|desired\s*salary|expected\s*salary|desired\s*ctc|monthly\s*compensation|desired\s*compensation|salary\s*expectation)\b/.test(l) ||
+        (/\b(month|monthly|per\s*month)\b/.test(l) && /\b(ctc|salary|compensation|pay)\b/.test(l))
+      ) {
+        if (setValue(input, salaryForLabel(expectedCtcAnnual, l, input.placeholder || ""))) filledFieldsCount++;
       } else if (/\b(serving\s*notice)\b/.test(l)) {
         if (setValue(input, servingNotice)) filledFieldsCount++;
       } else if (/\b(notice\s*period|joining\s*time)\b/.test(l)) {
@@ -296,11 +313,19 @@
       }
     });
 
+    // Open-ended / required unknowns → AI suggestions (do not silent-write; user reviews on company sites)
+    const queueSuggestion = async (el, label, questionType) => {
+      if (!el || (el.value && String(el.value).trim().length > 10)) return;
+      const aiText = await askAiAnswer(label || "Please answer this application question", questionType);
+      if (!aiText) return;
+      pendingAiSuggestions.push({ el, label: label || "Question", answer: aiText });
+      el.dataset.cpAiSuggestion = aiText;
+      injectFieldSuggestionChip(el, aiText, label);
+    };
+
     for (const input of document.querySelectorAll('input[data-cp-needs-ai="1"]')) {
-      if (input.value && input.value.trim().length > 1) continue;
       const l = getFieldLabel(input);
-      const aiText = await askAiAnswer(l || "Please answer this application question", "text");
-      if (aiText && setValue(input, aiText)) filledFieldsCount++;
+      await queueSuggestion(input, l, "text");
       delete input.dataset.cpNeedsAi;
     }
 
@@ -309,17 +334,19 @@
       if (ta.value && ta.value.trim().length > 10) continue;
       const l = getFieldLabel(ta);
       if (/\b(cover\s*letter|summary|about\s*you|bio|describe|pitch|note|message|why)\b/.test(l)) {
+        const fallback = settings.coverLetter || settings.professionalSummary || "";
         const aiText = await askAiAnswer(l || "Cover letter / Why are you interested in this role?", "textarea");
-        if (aiText && setValue(ta, aiText)) {
+        if (aiText) {
+          pendingAiSuggestions.push({ el: ta, label: l || "Cover letter", answer: aiText });
+          ta.dataset.cpAiSuggestion = aiText;
+          injectFieldSuggestionChip(ta, aiText, l || "Cover letter");
+        } else if (fallback && setValue(ta, fallback)) {
           filledFieldsCount++;
-        } else if (settings.coverLetter || settings.professionalSummary) {
-          if (setValue(ta, settings.coverLetter || settings.professionalSummary)) filledFieldsCount++;
         }
       } else if (/\b(resume|cv\s*text)\b/.test(l)) {
         if (setValue(ta, settings.resumeText || summary)) filledFieldsCount++;
       } else if (ta.required || ta.getAttribute("aria-required") === "true") {
-        const aiText = await askAiAnswer(l || "Please answer this application question", "textarea");
-        if (aiText && setValue(ta, aiText)) filledFieldsCount++;
+        await queueSuggestion(ta, l, "textarea");
       }
     }
 
@@ -397,6 +424,25 @@
     return filledFieldsCount;
   }
 
+  function injectFieldSuggestionChip(el, answer, label) {
+    if (!el || el.parentElement?.querySelector?.(".cp-ai-suggest-chip")) return;
+    const chip = document.createElement("div");
+    chip.className = "cp-ai-suggest-chip";
+    chip.innerHTML = `
+      <div class="cp-ai-suggest-head">AI suggestion${label ? `: ${escapeHtml(String(label).slice(0, 48))}` : ""}</div>
+      <div class="cp-ai-suggest-body">${escapeHtml(String(answer).slice(0, 280))}${String(answer).length > 280 ? "…" : ""}</div>
+      <button type="button" class="cp-ai-suggest-apply">Use this answer</button>
+    `;
+    const parent = el.closest("label, .field, .form-group, .form-field, [class*='field'], div") || el.parentElement;
+    if (parent) parent.appendChild(chip);
+    else el.insertAdjacentElement("afterend", chip);
+    chip.querySelector(".cp-ai-suggest-apply")?.addEventListener("click", () => {
+      setValue(el, answer);
+      chip.classList.add("cp-ai-suggest-used");
+      chip.querySelector(".cp-ai-suggest-apply").textContent = "Applied ✓";
+    });
+  }
+
   // ── 3. In-Page Floating Assistant Bar ───────────────────────────────────────
   function injectAssistantBar(settings) {
     let bar = document.getElementById("cp-portal-assistant-bar");
@@ -409,26 +455,35 @@
         <div class="cp-bar-logo">⚡</div>
         <div>
           <div class="cp-bar-title">AutoApply CV</div>
+          <div class="cp-bar-sub">Company site · review AI suggestions</div>
         </div>
       </div>
       <div class="cp-bar-status" id="cp-bar-status-text">
-        Auto-Filling for ${escapeHtml(settings.fullName || "Candidate")}...
+        Filling profile fields for ${escapeHtml(settings.fullName || "Candidate")}…
       </div>
       <div class="cp-bar-actions">
-        <button id="cp-btn-portal-submit" class="cp-btn-submit" title="Submit this application">🚀 Submit Application</button>
-        <button id="cp-btn-portal-refill" class="cp-btn-refill" title="Re-fill fields from candidate profile">↺ Re-Fill</button>
+        <button id="cp-btn-portal-apply-ai" class="cp-btn-submit" title="Apply all AI suggestions into empty fields">Use AI suggestions</button>
+        <button id="cp-btn-portal-refill" class="cp-btn-refill" title="Re-fill profile fields">↺ Re-Fill</button>
         <button id="cp-btn-portal-close" class="cp-btn-close" title="Hide assistant">✕</button>
       </div>
+      <div id="cp-ai-suggest-list" class="cp-ai-suggest-list" hidden></div>
     `;
 
     document.body.appendChild(bar);
 
-    bar.querySelector("#cp-btn-portal-submit")?.addEventListener("click", () => {
-      triggerPortalSubmit();
+    bar.querySelector("#cp-btn-portal-apply-ai")?.addEventListener("click", () => {
+      let applied = 0;
+      for (const item of pendingAiSuggestions) {
+        if (item.el && item.answer && setValue(item.el, item.answer)) applied += 1;
+      }
+      const statusText = document.getElementById("cp-bar-status-text");
+      if (statusText) statusText.innerHTML = `✓ Applied <b>${applied}</b> AI suggestion${applied === 1 ? "" : "s"}. Review before submit.`;
     });
 
     bar.querySelector("#cp-btn-portal-refill")?.addEventListener("click", () => {
-      fillPortalApplication(cachedSettings || settings);
+      pendingAiSuggestions.length = 0;
+      document.querySelectorAll(".cp-ai-suggest-chip").forEach((n) => n.remove());
+      fillPortalApplication(cachedSettings || settings).then(() => renderSuggestionList());
     });
 
     bar.querySelector("#cp-btn-portal-close")?.addEventListener("click", () => {
@@ -438,11 +493,41 @@
     return bar;
   }
 
+  function renderSuggestionList() {
+    const list = document.getElementById("cp-ai-suggest-list");
+    if (!list) return;
+    if (!pendingAiSuggestions.length) {
+      list.hidden = true;
+      list.innerHTML = "";
+      return;
+    }
+    list.hidden = false;
+    list.innerHTML = `<div class="cp-ai-suggest-list-title">${pendingAiSuggestions.length} AI suggestion${pendingAiSuggestions.length === 1 ? "" : "s"} — review then Use</div>` +
+      pendingAiSuggestions.slice(0, 8).map((item, idx) => `
+        <div class="cp-ai-suggest-row" data-idx="${idx}">
+          <div class="cp-ai-suggest-q">${escapeHtml(item.label.slice(0, 60))}</div>
+          <div class="cp-ai-suggest-a">${escapeHtml(item.answer.slice(0, 160))}${item.answer.length > 160 ? "…" : ""}</div>
+          <button type="button" data-idx="${idx}">Use</button>
+        </div>
+      `).join("");
+    list.querySelectorAll("button[data-idx]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const item = pendingAiSuggestions[Number(btn.getAttribute("data-idx"))];
+        if (item?.el && item.answer) setValue(item.el, item.answer);
+        btn.textContent = "✓";
+      });
+    });
+  }
+
   function updateAssistantBar(count) {
     const statusText = document.getElementById("cp-bar-status-text");
     if (statusText) {
-      statusText.innerHTML = `✓ Auto-Filled <b>${count}</b> fields with verified resume data!`;
+      const suggestN = pendingAiSuggestions.length;
+      statusText.innerHTML = suggestN
+        ? `✓ Filled <b>${count}</b> profile fields · <b>${suggestN}</b> AI suggestion${suggestN === 1 ? "" : "s"} ready`
+        : `✓ Filled <b>${count}</b> profile fields from your resume`;
     }
+    renderSuggestionList();
   }
 
   function triggerPortalSubmit() {
@@ -484,7 +569,7 @@
 
     cachedSettings = settings || {};
 
-    // Check if external portal autofill is enabled (default: true)
+    // Company-site AI suggestions toggle (panel: "AI suggestions on company sites")
     if (cachedSettings.autoApplyExternalPortals === false) {
       return;
     }
@@ -495,21 +580,16 @@
     // Step B: Inject Floating Assistant
     injectAssistantBar(cachedSettings);
 
-    // Step C: Run deep form-fill
+    // Step C: Profile fields + AI suggestions (never silent-submit company portals)
     await sleep(800);
-    const count = await fillPortalApplication(cachedSettings);
+    pendingAiSuggestions.length = 0;
+    await fillPortalApplication(cachedSettings);
 
     // Retry once after 2 seconds for dynamic SPA/React forms that render fields asynchronously
     setTimeout(async () => {
       await fillPortalApplication(cachedSettings);
+      renderSuggestionList();
     }, 2200);
-
-    // Auto-Submit if user configured autoSubmitExternal
-    if (cachedSettings.autoSubmitExternal && count >= 3) {
-      setTimeout(() => {
-        triggerPortalSubmit();
-      }, 3500);
-    }
   }
 
   // Run on page load and settle

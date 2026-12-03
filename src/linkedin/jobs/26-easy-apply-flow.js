@@ -74,18 +74,26 @@ async function processEasyApplyModal(settings) {
       unresolvedFields: unresolvedBefore.slice(0, 10).map((d) => summarizeQuestionBlockState(d))
     });
 
-    // Unmatched Skill Skip Rule: If any question on this step requires an unmatched skill, skip immediately without filling
+    // Unmatched skills (C# / .NET, PHP, etc.): answer 0 / No honestly and continue.
+    // Older builds skipped + paused the whole run in Tester Mode — that stopped auto-apply mid-batch.
     const unmatchedSkill = findUnmatchedSkillInBlocks(questionBlocks, activeSettings);
     if (unmatchedSkill) {
-      await logLine(`⚠️ Skipping job: screening question requires unmatched skill "${unmatchedSkill}"`, "warn");
-      await botChat(`Job requires unmatched skill "${unmatchedSkill}" (outside your profile). Skipping without filling...`);
-      await closePostSubmitUi(settings, { discardDraft: true });
-      return {
-        submitted: false,
-        skipped: true,
-        reachedSubmit: false,
-        reason: `Screening question requires unmatched skill: ${unmatchedSkill}`
-      };
+      await logLine(`Unmatched skill "${unmatchedSkill}" — answering 0 / No from your profile and continuing.`, "warn");
+      for (const block of questionBlocks) {
+        const label = getQuestionLabel(block);
+        if (!label || !findUnmatchedSkillInQuestion(label, activeSettings)) continue;
+        const state = getQuestionBlockState(block);
+        const wantsYesNo =
+          state?.type === "radio" ||
+          state?.type === "select" ||
+          state?.type === "checkbox" ||
+          /^(do you|have you|are you|can you)\b/i.test(String(label).trim()) ||
+          /\b(familiar|proficien|worked with)\b/i.test(label);
+        const answer = wantsYesNo ? "No" : "0";
+        const key = questionKeyFromLabel(label);
+        if (key) activeSettings.screeningAnswers[key] = answer;
+        activeSettings.screeningAnswers[normalizeLabel(label)] = answer;
+      }
     }
 
     for (const block of questionBlocks) {
@@ -171,11 +179,65 @@ async function processEasyApplyModal(settings) {
         continue;
       }
 
-      // ── TIER 1: Ask the user, in the panel first (the dashboard still works), wait up to 3 minutes ──
-      // Per question: asked once; LinkedIn rejects that answer -> asked again (a number field says so);
-      // rejected again -> one value of the right kind is tried; still rejected -> the job is skipped.
-      if (stepState.manualAnswerWaits < 3 && shouldPauseForInput) {
-        const pendingAll = buildPendingQuestionsFromDiagnostics(unresolvedAfter, modalValidationBeforeActionRaw);
+      // ── TIER 1: Contextual AI & Resume Relationship Match (before asking the user) ──
+      // Older builds asked in the panel first, which paused every Easy Apply step that had an
+      // unresolved required field. Match the answer-engine order: profile/AI first, human last.
+      let aiResolvedAny = false;
+      for (const block of questionBlocks) {
+        const state = getQuestionBlockState(block);
+        if (state && doesQuestionStateNeedAttention(state)) {
+          const aiLabel = state.label || getQuestionLabel(block);
+          if (aiLabel) {
+            const aiAnswer = await requestAiAnswer(aiLabel, state.type, state.options || [], modalValidationBeforeActionRaw);
+            if (aiAnswer) {
+              activeSettings.screeningAnswers[questionKeyFromLabel(aiLabel)] = aiAnswer;
+              activeSettings.screeningAnswers[normalizeLabel(aiLabel)] = aiAnswer;
+              const changed = await fillQuestionBlock(block, activeSettings);
+              if (changed) {
+                aiResolvedAny = true;
+                await logLine(`🤖 AI Auto-Answered from Resume: "${aiLabel.slice(0, 45)}" ➔ ${aiAnswer}`, "info");
+              }
+            }
+          }
+        }
+      }
+
+      if (aiResolvedAny) {
+        stagnantSteps = 0;
+        previousSignature = getModalSignature(modal);
+        await sleep(350);
+        continue;
+      }
+
+      // ── TIER 2: Fallback / Positive Match / Default Valid Selection ──
+      const preflightAggressiveFill = await forceAnswerModalQuestions(modal, activeSettings);
+      const preflightAutoFixed = await attemptValidationAutoFix(modal, activeSettings);
+      if (preflightAggressiveFill || preflightAutoFixed) {
+        stepState.preflightAttempts += 1;
+        stepStateBySignature.set(stepSignature, stepState);
+        await logLine("Applied best fallback option for remaining required fields.", "warn");
+        previousSignature = getModalSignature(modal);
+        await sleep(Math.min(700, Math.floor(STEP_DELAY_MS * 0.7)));
+        continue;
+      }
+
+      // ── TIER 3: Preflight DOM registration pass ──
+      stepState.preflightAttempts += 1;
+      stepStateBySignature.set(stepSignature, stepState);
+      if (stepState.preflightAttempts <= 2) {
+        previousSignature = stepSignature;
+        await sleep(Math.min(700, Math.floor(STEP_DELAY_MS * 0.7)));
+        continue;
+      }
+
+      // ── TIER 4: Ask the user only after AI + fallbacks failed ──
+      // Per question: asked once; LinkedIn rejects that answer -> asked again;
+      // rejected again -> one value of the right kind is tried; still rejected -> skip job.
+      if (stepState.manualAnswerWaits < 2 && shouldPauseForInput) {
+        const pendingAll = buildPendingQuestionsFromDiagnostics(
+          collectQuestionBlockDiagnostics(modal).filter((d) => doesQuestionStateNeedAttention(d)),
+          modalValidationBeforeActionRaw
+        );
         const stuckRaw = pendingAll.find((pq) => (askedInForm.get(askKey(pq)) || 0) >= 2);
         const stuck = stuckRaw ? { ...stuckRaw, ...(learnedInForm.get(askKey(stuckRaw)) || {}) } : null;
         if (stuck) {
@@ -205,13 +267,13 @@ async function processEasyApplyModal(settings) {
           await sendMessage({ type: "CP_REGISTER_PENDING_QUESTIONS", questions: pendingQuestions });
           const firstLabel = pendingQuestions[0].questionLabel || "Required field";
           await logLine(
-            `⏳ Unresolved question: "${firstLabel.slice(0, 55)}". Answer it directly in this panel...`,
+            `⏳ Still unresolved after AI: "${firstLabel.slice(0, 55)}". Answer in the panel (or wait to auto-skip)...`,
             "warn"
           );
           stepState.manualAnswerWaits += 1;
           stepStateBySignature.set(stepSignature, stepState);
 
-          const asked = await askQuestionsInPanel(modal, pendingQuestions, activeSettings, 45000);
+          const asked = await askQuestionsInPanel(modal, pendingQuestions, activeSettings, 20000);
           if (asked.result === "refused" && asked.refused) {
             askedInForm.set(askKey(asked.refused), 2);
             if (asked.refused.fieldType) learnedInForm.set(askKey(asked.refused), { fieldType: asked.refused.fieldType });
@@ -225,7 +287,7 @@ async function processEasyApplyModal(settings) {
               if (pq) activeSettings.screeningAnswers[normalizeLabel(pq.questionLabel)] = value;
             }
             await logLine("✅ Got your answer in the panel. Continuing...", "info");
-            for (const block of questionBlocks) {
+            for (const block of collectQuestionBlocks(modal)) {
               await fillQuestionBlock(block, activeSettings);
             }
             previousSignature = getModalSignature(modal);
@@ -233,56 +295,29 @@ async function processEasyApplyModal(settings) {
             continue;
           }
           cancelPanelAsk();
-        }
-      }
-
-      // ── TIER 2: Contextual AI & Resume Relationship Match ──
-      let aiResolvedAny = false;
-      for (const block of questionBlocks) {
-        const state = getQuestionBlockState(block);
-        if (state && doesQuestionStateNeedAttention(state)) {
-          const aiLabel = state.label || getQuestionLabel(block);
-          if (aiLabel) {
-            const aiAnswer = await requestAiAnswer(aiLabel, state.type, state.options || [], modalValidationBeforeActionRaw);
-            if (aiAnswer) {
-              activeSettings.screeningAnswers[questionKeyFromLabel(aiLabel)] = aiAnswer;
-              activeSettings.screeningAnswers[normalizeLabel(aiLabel)] = aiAnswer;
-              const changed = await fillQuestionBlock(block, activeSettings);
-              if (changed) {
-                aiResolvedAny = true;
-                await logLine(`🤖 AI Auto-Answered from Resume: "${aiLabel.slice(0, 45)}" ➔ ${aiAnswer}`, "info");
-              }
-            }
+          // Timeout / dashboard: skip this job instead of looping forever looking paused.
+          if (asked.result === "timeout" || asked.result === "dashboard") {
+            const reason = `Could not resolve "${firstLabel.slice(0, 80)}" in time, so skipping this job`;
+            await logLine(`${reason}.`, "warn");
+            captureDebugEvent("modal", "QUESTION_ASK_TIMEOUT_SKIP", {
+              question: firstLabel,
+              result: asked.result,
+              durationMs: endTimer("processEasyApplyModal")
+            });
+            return { submitted: false, skipped: true, reachedSubmit: false, reason, reasonCode: "UNRESOLVED_QUESTION" };
           }
         }
-      }
-
-      if (aiResolvedAny) {
-        stagnantSteps = 0;
-        previousSignature = getModalSignature(modal);
-        await sleep(350);
-        continue;
-      }
-
-      // ── TIER 3: Fallback / Positive Match / Default Valid Selection ──
-      const preflightAggressiveFill = await forceAnswerModalQuestions(modal, activeSettings);
-      const preflightAutoFixed = await attemptValidationAutoFix(modal, activeSettings);
-      if (preflightAggressiveFill || preflightAutoFixed) {
-        stepState.preflightAttempts += 1;
-        stepStateBySignature.set(stepSignature, stepState);
-        await logLine("Applied best fallback option for remaining required fields.", "warn");
-        previousSignature = getModalSignature(modal);
-        await sleep(Math.min(700, Math.floor(STEP_DELAY_MS * 0.7)));
-        continue;
-      }
-
-      // ── TIER 4: Preflight DOM registration pass ──
-      stepState.preflightAttempts += 1;
-      stepStateBySignature.set(stepSignature, stepState);
-      if (stepState.preflightAttempts <= 2) {
-        previousSignature = stepSignature;
-        await sleep(Math.min(700, Math.floor(STEP_DELAY_MS * 0.7)));
-        continue;
+      } else if (!shouldPauseForInput) {
+        const pending = buildPendingQuestionsFromDiagnostics(
+          collectQuestionBlockDiagnostics(modal).filter((d) => doesQuestionStateNeedAttention(d)),
+          modalValidationBeforeActionRaw
+        );
+        const blocker = pending[0];
+        if (blocker) {
+          const reason = `Could not resolve "${blocker.questionLabel.slice(0, 80)}", so skipping this job`;
+          await logLine(`${reason}.`, "warn");
+          return { submitted: false, skipped: true, reachedSubmit: false, reason, reasonCode: "UNRESOLVED_QUESTION" };
+        }
       }
     } else if (unresolvedUnknownOnly) {
       await debugLog(settings, "Unresolved fields are unknown type; proceeding to action button to trigger explicit validation", {

@@ -176,6 +176,10 @@ const SKIP_REASON_TEXT = {
   NO_APPLY_BUTTON: "No Easy Apply button on this job",
   EXTERNAL_APPLY_ONLY: "You apply on the company website",
   EXTERNAL_APPLY_OPENED: "Opened the company website to apply",
+  HELD_COMPANY_SITE: "Held for manual apply on company website",
+  ROLE_MISMATCH: "Title does not match your target roles",
+  SKILL_MISMATCH: "Skills do not match your profile",
+  EXPERIENCE_MISMATCH: "Experience does not match your profile",
   MODAL_NOT_FOUND: "The Easy Apply form did not open",
   VIEW_MODAL_SKIPPED: "Could not finish the application form",
   VIEW_MODAL_FAILED: "Could not finish the application form",
@@ -207,16 +211,27 @@ function formatJobHistoryCard(entry, listKind) {
   const company = String(data.company || "").trim();
   const time = String(entry?.ts || "").slice(11, 19);
   const url = String(data.jobUrl || data.pageUrl || "");
-  const titleHtml = /^https:\/\/([a-z]+\.)?linkedin\.com\//i.test(url)
-    ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(title)}</a>`
+  const linkedInUrl = /^https:\/\/([a-z]+\.)?linkedin\.com\//i.test(url)
+    ? url
+    : jobId
+      ? `https://www.linkedin.com/jobs/view/${jobId}/`
+      : "";
+  const titleHtml = linkedInUrl
+    ? `<a href="${escapeHtml(linkedInUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(title)}</a>`
     : escapeHtml(title);
   const sub = [company, time].filter(Boolean).map(escapeHtml).join(" · ");
 
   if (listKind === "applied") {
     return `<div class="cp-job-card cp-job-applied"><span class="cp-job-icon">${ICONS.check}</span><div class="cp-job-main"><div class="cp-job-title">${titleHtml}</div><div class="cp-job-sub">${sub}</div></div></div>`;
   }
+  if (listKind === "company") {
+    const openBtn = linkedInUrl
+      ? `<a class="cp-job-open" href="${escapeHtml(linkedInUrl)}" target="_blank" rel="noopener noreferrer">Open on LinkedIn</a>`
+      : "";
+    return `<div class="cp-job-card cp-job-company"><span class="cp-job-icon">${ICONS.sparkle || ICONS.skip}</span><div class="cp-job-main"><div class="cp-job-title">${titleHtml}<span class="cp-job-tag">Company site</span></div><div class="cp-job-sub">${sub}</div><div class="cp-job-reason">Apply on company website — AI will suggest answers when you open the portal</div>${openBtn}</div></div>`;
+  }
   const { primary, secondary } = skipReasonParts(entry);
-  const tag = entry?.kind === "failed" ? "Failed" : entry?.kind === "external" ? "External" : "";
+  const tag = entry?.kind === "failed" ? "Failed" : "";
   return `<div class="cp-job-card cp-job-skipped"><span class="cp-job-icon">${ICONS.skip}</span><div class="cp-job-main"><div class="cp-job-title">${titleHtml}${tag ? `<span class="cp-job-tag">${tag}</span>` : ""}</div><div class="cp-job-sub">${sub}</div><div class="cp-job-reason">${escapeHtml(primary)}</div>${secondary ? `<div class="cp-job-sub">${escapeHtml(secondary)}</div>` : ""}</div></div>`;
 }
 
@@ -235,9 +250,11 @@ async function refreshPanelHistory() {
   if (!res?.ok || !res.history) return;
   const h = res.history;
   const tag = (list, kind) => (Array.isArray(list) ? list : []).map((entry) => ({ ...entry, kind }));
+  const external = tag(h.external, "external");
   panelHistory = {
     applied: tag(h.applied, "applied"),
-    skipped: [...tag(h.skipped, "skipped"), ...tag(h.external, "external"), ...tag(h.failed, "failed")],
+    company: external,
+    skipped: [...tag(h.skipped, "skipped"), ...tag(h.failed, "failed")],
   };
   panelHistoryVersion += 1;
   lastLogRenderSignature = "";
@@ -327,9 +344,11 @@ function renderState(state) {
     el.hidden = count <= 0;
   };
   const appliedNow = Number(state.applied || 0);
+  const companyNow = Array.isArray(panelHistory.company) ? panelHistory.company.length : 0;
   const skippedNow = Number(state.skipped || 0) + Number(state.failed || 0);
   setTabCount("#cp-count-applied", appliedNow);
-  setTabCount("#cp-count-skipped", skippedNow);
+  setTabCount("#cp-count-company", companyNow);
+  setTabCount("#cp-count-skipped", Math.max(0, skippedNow - companyNow));
 
   const walletTextEl = panelEl.querySelector("#cp-wallet-text");
   if (walletTextEl) {
@@ -367,12 +386,19 @@ function renderState(state) {
       const items = historyForPanel(panelHistory.applied, state, appliedNow);
       logEl.innerHTML = items.length
         ? items.map((entry) => formatJobHistoryCard(entry, "applied")).join("")
-        : emptyListHtml(ICONS.check, "No applications yet. Click <strong>Start</strong> and the jobs you apply to will be listed here.");
+        : emptyListHtml(ICONS.check, "No applications yet. Click <strong>Start</strong> and Easy Apply jobs matching your profile will be listed here.");
+    } else if (panelActiveTab === "company") {
+      const items = (Array.isArray(panelHistory.company) ? panelHistory.company : [])
+        .sort((a, b) => String(b?.ts || "").localeCompare(String(a?.ts || "")))
+        .slice(0, 60);
+      logEl.innerHTML = items.length
+        ? items.map((entry) => formatJobHistoryCard(entry, "company")).join("")
+        : emptyListHtml(ICONS.sparkle || ICONS.skip, "No company-site jobs held yet. When LinkedIn says Apply on company website, they appear here for manual apply + AI suggestions.");
     } else if (panelActiveTab === "skipped") {
       const items = historyForPanel(panelHistory.skipped, state, skippedNow);
       logEl.innerHTML = items.length
         ? items.map((entry) => formatJobHistoryCard(entry, "skipped")).join("")
-        : emptyListHtml(ICONS.skip, "Nothing skipped yet. Skipped jobs will be listed here with the reason.");
+        : emptyListHtml(ICONS.skip, "Nothing skipped yet. Profile mismatches are listed here with the reason.");
     } else if (panelActiveTab === "feed") {
       const feedItems = logsWindow.filter((l) => isUserFacingAiLog(l));
       const banner = state.running || state.paused ? nowBannerHtml(nowCard) : "";

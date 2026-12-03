@@ -2044,9 +2044,13 @@ async function resolveAiQuestionAnswer({ question, questionType, options, avoid,
   const skillsSummary = skillsList.length ? skillsList.slice(0, 20).join(", ") : "Programming, Software Development";
 
   const candidateExpYears = parseFloat(String(settings.yearsOfExperienceAnswer || "").replace(/[^0-9.]/g, "")) || Number(settings.currentExperience) || 2;
-  const currentCtcNum = Number(String(settings.currentCtc || "").replace(/[^0-9.]/g, "")) || 0;
-  const expectedCtcNum = Number(String(settings.desiredSalary || "").replace(/[^0-9.]/g, "")) || 0;
+  const currentCtcNumRaw = Number(String(settings.currentCtc || "").replace(/[^0-9.]/g, "")) || 0;
+  const expectedCtcNumRaw = Number(String(settings.desiredSalary || "").replace(/[^0-9.]/g, "")) || 0;
+  const currentCtcNum = currentCtcNumRaw > 0 && currentCtcNumRaw < 1000 ? currentCtcNumRaw * 100000 : currentCtcNumRaw;
+  const expectedCtcNum = expectedCtcNumRaw > 0 && expectedCtcNumRaw < 1000 ? expectedCtcNumRaw * 100000 : expectedCtcNumRaw;
   const currentCtcLpa = currentCtcNum ? (currentCtcNum / 100000).toFixed(1).replace(/\.0$/, "") : "";
+  const currentCtcMonthly = currentCtcNum ? String(Math.round(currentCtcNum / 12)) : "";
+  const expectedCtcMonthly = expectedCtcNum ? String(Math.round(expectedCtcNum / 12)) : "";
   const expectedCtcLpa = expectedCtcNum ? (expectedCtcNum / 100000).toFixed(1).replace(/\.0$/, "") : "";
   const noticeDays = String(settings.noticePeriodDays ?? "0");
   const servingNotice = settings.servingNoticePeriod || (noticeDays === "0" ? "No" : "Yes");
@@ -2078,9 +2082,9 @@ Your duty is to carefully comprehend what the job application form field / recru
   * Availability: ${noticeDays === "0" ? "Immediate joiner" : `${noticeDays} days notice`}
   * Currently Serving Notice: ${servingNotice}
   * Official Last Working Day (LWD): ${settings.lastWorkingDate || (noticeDays === "0" ? "Immediate" : "")}
-- Compensation:
-  * Current CTC: INR ${settings.currentCtc || "0"}${currentCtcLpa ? ` (${currentCtcLpa} LPA)` : ""}
-  * Expected CTC: INR ${settings.desiredSalary || "0"}${expectedCtcLpa ? ` (${expectedCtcLpa} LPA)` : ""}
+- Compensation (all figures are annual unless the question asks monthly):
+  * Current CTC (annual): INR ${currentCtcNum || settings.currentCtc || "0"}${currentCtcLpa ? ` (${currentCtcLpa} LPA)` : ""}${currentCtcMonthly ? ` · monthly ${currentCtcMonthly}` : ""}
+  * Expected CTC (annual): INR ${expectedCtcNum || settings.desiredSalary || "0"}${expectedCtcLpa ? ` (${expectedCtcLpa} LPA)` : ""}${expectedCtcMonthly ? ` · monthly ${expectedCtcMonthly}` : ""}
   * Currency: INR (Indian Rupees)
 - Education:
   * Highest Degree: ${settings.educationLevel || "Bachelor's Degree"}
@@ -2100,7 +2104,10 @@ Step 1: ANALYZE THE QUESTION INTENT:
 Determine what the recruiter/form field is specifically asking for:
 a) Numeric years of experience or count -> Return ONLY the realistic integer number (e.g. "${candidateExpYears}" for core skills, "0" for unfamiliar skills).
 b) Notice period -> Return "0" if asking for days/number, or "Immediate" / "0-15 days" if text/dropdown.
-c) Salary / CTC -> Return pure number in requested unit (e.g. "${currentCtcLpa || "8"}" LPA / "${expectedCtcLpa || "9"}" expected LPA; or full rupees "${settings.currentCtc || "800000"}" / "${settings.desiredSalary || "900000"}").
+c) Salary / CTC -> Return a pure number in the EXACT unit the question asks for:
+   - monthly / per month / in-hand / take-home -> "${expectedCtcMonthly || "75000"}" (expected) or "${currentCtcMonthly || "66667"}" (current). NEVER put annual CTC into a monthly field.
+   - LPA / lakhs -> "${expectedCtcLpa || "9"}" (expected) or "${currentCtcLpa || "8"}" (current).
+   - annual / CTC / salary / compensation (no monthly/LPA cue) -> full annual INR "${expectedCtcNum || settings.desiredSalary || "900000"}" / "${currentCtcNum || settings.currentCtc || "800000"}".
 d) Yes/No qualification -> Return "Yes" or "No".
 e) URLs / Profiles -> Return the exact matching URL (GitHub, Portfolio, LinkedIn).
 f) Company name / Employer -> Return "${settings.recentEmployer || "Current Employer"}".
@@ -2251,14 +2258,21 @@ function inferIntelligentAnswer(questionRaw, questionType = "text", options = []
     return usableOptions[0] || "";
   };
 
-  const formatSalary = (rupeesStr, isLacs) => {
-    const rawNum = Number(String(rupeesStr).replace(/[^0-9.]/g, ""));
-    if (!Number.isFinite(rawNum) || rawNum <= 0) return isLacs ? "8" : "800000";
-    if (isLacs) {
-      return rawNum >= 1000 ? String(Math.round((rawNum / 100000) * 10) / 10) : String(rawNum);
-    }
-    return rawNum < 100 ? String(rawNum * 100000) : String(rawNum);
+  const annualRupees = (rupeesStr, fallback) => {
+    const rawNum = Number(String(rupeesStr || "").replace(/[^0-9.]/g, ""));
+    if (!Number.isFinite(rawNum) || rawNum <= 0) return fallback;
+    return rawNum > 0 && rawNum < 1000 ? rawNum * 100000 : rawNum;
   };
+  const formatSalary = (rupeesStr, { isLacs = false, isMonthly = false, fallbackAnnual = 800000 } = {}) => {
+    const annual = annualRupees(rupeesStr, fallbackAnnual);
+    if (isMonthly) return String(Math.round(annual / 12));
+    if (isLacs) return String(Math.round((annual / 100000) * 10) / 10).replace(/\.0$/, "");
+    return String(Math.round(annual));
+  };
+  const isMonthlySalaryQ = (text) =>
+    /\b(month|monthly|per month|in[- ]?hand|take[- ]?home)\b/i.test(text) &&
+    !/\b(lakh|lac|lpa|annual|annum|year(?:ly)?|per year)\b/i.test(text);
+  const isSalaryQ = (text) => /\b(ctc|salary|compensation|pay|package)\b/i.test(text);
 
   // A. URLs & Online Profiles
   if (/\b(github|git repo|repository link)\b/i.test(q)) {
@@ -2407,20 +2421,26 @@ function inferIntelligentAnswer(questionRaw, questionType = "text", options = []
     return prefShift;
   }
 
-  // I. Current CTC / Current Salary
-  if (/\b(current|present)\b/i.test(q) && /\b(ctc|salary|compensation|annual|pay)\b/i.test(q)) {
-    const isLacs = /\b(lacs?|lakhs?|lpa)\b/i.test(q);
-    const val = formatSalary(candidateCtc, isLacs);
+  // I. Current CTC / Current Salary (unit: monthly | LPA | annual INR)
+  if (/\b(current|present|drawn)\b/i.test(q) && isSalaryQ(q)) {
+    const isMonthly = isMonthlySalaryQ(q);
+    const isLacs = !isMonthly && /\b(lacs?|lakhs?|lpa)\b/i.test(q);
+    const val = formatSalary(candidateCtc, { isLacs, isMonthly, fallbackAnnual: 800000 });
     if (options && options.length) {
       return matchOption(val) || matchOption(candidateCtc) || options[0];
     }
     return val;
   }
 
-  // J. Expected CTC / Desired Salary
-  if (/\b(expected|desired|minimum)\b/i.test(q) && /\b(ctc|salary|compensation|annual|pay)\b/i.test(q)) {
-    const isLacs = /\b(lacs?|lakhs?|lpa)\b/i.test(q);
-    const val = formatSalary(candidateExpectedCtc, isLacs);
+  // J. Expected / Desired / Monthly compensation (default to expected when no "current")
+  if (
+    (/\b(expected|desired|minimum|looking for|target)\b/i.test(q) && isSalaryQ(q)) ||
+    (/\b(monthly|per month)\b/i.test(q) && isSalaryQ(q)) ||
+    /\b(monthly compensation|desired compensation|salary expectation)\b/i.test(q)
+  ) {
+    const isMonthly = isMonthlySalaryQ(q);
+    const isLacs = !isMonthly && /\b(lacs?|lakhs?|lpa)\b/i.test(q);
+    const val = formatSalary(candidateExpectedCtc, { isLacs, isMonthly, fallbackAnnual: 900000 });
     if (options && options.length) {
       return matchOption(val) || matchOption(candidateExpectedCtc) || options[0];
     }

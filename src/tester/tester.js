@@ -29,7 +29,15 @@
   const MAX_STEPS = 200;
   const MAX_HTML = 550000;
   // LinkedIn reports these as "skipped", but they mean the form could not be finished: a failure for testing.
-  const LINKEDIN_FORM_SKIPS = new Set(["RESUME_REQUIRED", "VALIDATION_BLOCKED_PHONE", "PENDING_USER_INPUT", "SUBMIT_NOT_REACHED", "VIEW_MODAL_SKIPPED", "UNRESOLVED_QUESTION"]);
+  // Do NOT include intentional skips (UNMATCHED_SKILL, SKILL_MISMATCH, EXPERIENCE_MISMATCH, filters, etc.)
+  // or VIEW_MODAL_SKIPPED alone — those must not pause the whole auto-apply run.
+  const LINKEDIN_FORM_SKIPS = new Set([
+    "RESUME_REQUIRED",
+    "VALIDATION_BLOCKED_PHONE",
+    "PENDING_USER_INPUT",
+    "SUBMIT_NOT_REACHED",
+    "UNRESOLVED_QUESTION"
+  ]);
   // LinkedIn has no watchdog of its own: no step for this long while a run is going = stuck.
   const LINKEDIN_STUCK_MS = 8 * 60 * 1000;
 

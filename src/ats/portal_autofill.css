@@ -5,17 +5,25 @@
   right: 16px;
   z-index: 2147483647;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
+  max-width: min(520px, calc(100vw - 24px));
   background: #ffffff;
   color: #0f172a;
-  border: 1.5px solid #6366f1;
+  border: 1.5px solid #2563eb;
   border-radius: 12px;
   padding: 10px 16px;
   box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.15), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   font-size: 13px;
   animation: cpSlideIn 0.3s ease-out;
+}
+
+#cp-portal-assistant-bar .cp-bar-sub {
+  font-size: 10.5px;
+  color: #64748b;
+  font-weight: 600;
 }
 
 @keyframes cpSlideIn {
@@ -114,4 +122,94 @@
 
 #cp-portal-assistant-bar .cp-btn-close:hover {
   color: #475569;
+}
+
+#cp-portal-assistant-bar .cp-ai-suggest-list {
+  width: 100%;
+  max-height: 220px;
+  overflow: auto;
+  border-top: 1px solid #e2e8f0;
+  padding-top: 8px;
+  margin-top: 2px;
+}
+
+#cp-portal-assistant-bar .cp-ai-suggest-list-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: #1e3a8a;
+  margin-bottom: 6px;
+}
+
+#cp-portal-assistant-bar .cp-ai-suggest-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid #f1f5f9;
+  font-size: 11.5px;
+}
+
+#cp-portal-assistant-bar .cp-ai-suggest-q {
+  grid-column: 1 / -1;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+#cp-portal-assistant-bar .cp-ai-suggest-a {
+  color: #475569;
+  line-height: 1.35;
+}
+
+#cp-portal-assistant-bar .cp-ai-suggest-row button {
+  align-self: start;
+  background: #2563eb;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cp-ai-suggest-chip {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 12px;
+  color: #0f172a;
+  max-width: 520px;
+}
+
+.cp-ai-suggest-chip .cp-ai-suggest-head {
+  font-weight: 700;
+  color: #1d4ed8;
+  margin-bottom: 4px;
+  font-size: 11px;
+}
+
+.cp-ai-suggest-chip .cp-ai-suggest-body {
+  color: #334155;
+  line-height: 1.4;
+  margin-bottom: 6px;
+  white-space: pre-wrap;
+}
+
+.cp-ai-suggest-chip .cp-ai-suggest-apply {
+  background: #2563eb;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cp-ai-suggest-chip.cp-ai-suggest-used {
+  border-color: #86efac;
+  background: #f0fdf4;
 }

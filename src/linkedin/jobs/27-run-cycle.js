@@ -188,32 +188,16 @@ async function runCycle(settings) {
       return true;
     }
     if (applyAction.type === "external") {
-      const allowExternal = settings.autoApplyExternalPortals || !settings.easyApplyOnly;
-      if (!allowExternal) {
-        runStats.skipped += 1;
-        await logOutcome("warn", "Skipped (external apply)", "EXTERNAL_APPLY_ONLY");
-        await recordOutcome("SKIPPED", {
-          reasonCode: "EXTERNAL_APPLY_ONLY",
-          reason: "External apply blocked because easyApplyOnly is enabled",
-          ...currentJobContext
-        });
-        recordJobOutcomeCache(viewJobKey, "SKIPPED", "EXTERNAL_APPLY_ONLY");
-      } else {
-        await logLine(`Redirecting to external company portal for "${currentJobContext.title || "Job"}" (${currentJobContext.company || ""})...`, "info");
-        await resilientClick(applyAction.button, "External Apply");
-        runStats.applied += 1;
-        runSearchTermSuccessCount += 1;
-        await logOutcome("info", "Opened external company portal (auto-fill active)", "EXTERNAL_APPLY_OPENED");
-        await recordOutcome("EXTERNAL", {
-          reasonCode: "EXTERNAL_APPLY_OPENED",
-          reason: "External company portal opened in new tab with auto-fill active",
-          ...currentJobContext
-        });
-        recordJobOutcomeCache(viewJobKey, "EXTERNAL", "EXTERNAL_APPLY_OPENED");
-        if (settings?.autoMessageJobConnections) {
-          await trySendColdMessageToJobConnection(null, currentJobContext, settings);
-        }
-      }
+      // Always hold company-site jobs for manual apply + AI suggestions (Company tab).
+      // Do not auto-open / auto-count as applied — profile Easy Apply only.
+      runStats.skipped += 1;
+      await logOutcome("info", "Held for Company tab (apply on company website)", "HELD_COMPANY_SITE");
+      await recordOutcome("EXTERNAL", {
+        reasonCode: "HELD_COMPANY_SITE",
+        reason: "Company website job held for manual apply with AI suggestions",
+        ...currentJobContext
+      });
+      recordJobOutcomeCache(viewJobKey, "EXTERNAL", "HELD_COMPANY_SITE");
       await reportProgress();
       markJobSeen(viewJobKey);
       return true;
@@ -255,12 +239,19 @@ async function runCycle(settings) {
     } else if (resultFromView.skipped) {
       runStats.skipped += 1;
       if (resultFromView.reason) await logLine(`Skipped: ${resultFromView.reason}`, "warn");
+      const viewReason = String(resultFromView.reason || "Modal flow skipped");
+      const viewNorm = normalizeLabel(viewReason);
+      const viewCode = resultFromView.reasonCode
+        || (viewNorm.includes("unmatched skill") ? "UNMATCHED_SKILL"
+          : viewNorm.includes("could not resolve") ? "UNRESOLVED_QUESTION"
+            : viewNorm.includes("resume is required") ? "RESUME_REQUIRED"
+              : "VIEW_MODAL_SKIPPED");
       await recordOutcome("SKIPPED", {
-        reasonCode: "VIEW_MODAL_SKIPPED",
-        reason: resultFromView.reason || "Modal flow skipped",
+        reasonCode: viewCode,
+        reason: viewReason,
         ...currentJobContext
       });
-      recordJobOutcomeCache(viewJobKey, "SKIPPED", "VIEW_MODAL_SKIPPED");
+      recordJobOutcomeCache(viewJobKey, "SKIPPED", viewCode);
     } else {
       runStats.failed += 1;
       await recordOutcome("FAILED", {
@@ -681,37 +672,18 @@ async function runCycle(settings) {
       }
     }
     if (applyAction.type === "external") {
-      const allowExternal = settings.autoApplyExternalPortals || !settings.easyApplyOnly;
-      if (!allowExternal) {
-        classifyExhaustedCandidate();
-        runStats.skipped += 1;
-        await logOutcome("warn", "Skipped (external apply)", "EXTERNAL_APPLY_ONLY");
-        await recordOutcome("SKIPPED", {
-          reasonCode: "EXTERNAL_APPLY_ONLY",
-          reason: "External apply blocked because easyApplyOnly is enabled",
-          ...currentJobContext
-        });
-        recordOutcomeCacheForAliases("SKIPPED", "EXTERNAL_APPLY_ONLY");
-        markJobCardStatus(card, "skipped", "External Apply");
-        await dismissJobCard(card);
-      } else {
-        classifyActionableCandidate();
-        await logLine(`Opening external portal in new tab for "${title.slice(0, 45)}" (${currentJobContext.company || ""})...`, "info");
-        await resilientClick(applyAction.button, "External Apply");
-        runStats.applied += 1;
-        runSearchTermSuccessCount += 1;
-        await logOutcome("info", "Opened external company portal in new tab (auto-fill active)", "EXTERNAL_APPLY_OPENED");
-        await recordOutcome("EXTERNAL", {
-          reasonCode: "EXTERNAL_APPLY_OPENED",
-          reason: "External company portal opened in new tab with auto-fill active",
-          ...currentJobContext
-        });
-        recordOutcomeCacheForAliases("EXTERNAL", "EXTERNAL_APPLY_OPENED");
-        markJobCardStatus(card, "applied", "External Portal Opened");
-        if (settings?.autoMessageJobConnections) {
-          await trySendColdMessageToJobConnection(card, currentJobContext, settings);
-        }
-      }
+      classifyExhaustedCandidate();
+      runStats.skipped += 1;
+      await logLine(`Holding company-site job for later: "${title.slice(0, 45)}" (${currentJobContext.company || ""})`, "info");
+      await logOutcome("info", "Held for Company tab (apply on company website)", "HELD_COMPANY_SITE");
+      await recordOutcome("EXTERNAL", {
+        reasonCode: "HELD_COMPANY_SITE",
+        reason: "Company website job held for manual apply with AI suggestions",
+        ...currentJobContext
+      });
+      recordOutcomeCacheForAliases("EXTERNAL", "HELD_COMPANY_SITE");
+      markJobCardStatus(card, "skipped", "Company site · Held");
+      await dismissJobCard(card);
       await reportProgress();
       markSeenForAliases();
       continue;
@@ -780,15 +752,21 @@ async function runCycle(settings) {
       runStats.skipped += 1;
       const skipReason = result.reason || "Easy Apply modal could not reach submit stage";
       const reasonNorm = normalizeLabel(skipReason);
-      const reasonCode = result.reasonCode === "UNRESOLVED_QUESTION" || reasonNorm.includes("could not resolve")
-        ? "UNRESOLVED_QUESTION"
-        : reasonNorm.includes("resume is required")
-          ? "RESUME_REQUIRED"
-          : reasonNorm.includes("valid phone")
-            ? "VALIDATION_BLOCKED_PHONE"
-            : (reasonNorm.includes("required") || reasonNorm.includes("selection"))
-              ? "PENDING_USER_INPUT"
-              : "SUBMIT_NOT_REACHED";
+      const reasonCode = result.reasonCode
+        ? result.reasonCode
+        : reasonNorm.includes("unmatched skill")
+          ? "UNMATCHED_SKILL"
+          : reasonNorm.includes("could not resolve")
+            ? "UNRESOLVED_QUESTION"
+            : reasonNorm.includes("resume is required")
+              ? "RESUME_REQUIRED"
+              : reasonNorm.includes("valid phone")
+                ? "VALIDATION_BLOCKED_PHONE"
+                : reasonNorm.includes("daily") && reasonNorm.includes("limit")
+                  ? "DAILY_EASY_APPLY_LIMIT"
+                  : (reasonNorm.includes("required") || reasonNorm.includes("selection"))
+                    ? "PENDING_USER_INPUT"
+                    : "SUBMIT_NOT_REACHED";
       markJobCardStatus(card, "skipped", reasonCode, { reason: skipReason });
       await logOutcome("warn", `Skipped: ${skipReason}`, reasonCode);
       // Exactly where the form was when we gave up, so every skip can be explained.
